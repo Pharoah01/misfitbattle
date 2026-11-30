@@ -3,7 +3,10 @@ from django.db import models
 
 
 class UserManager(BaseUserManager):
+<<<<<<< HEAD
     """Custom user manager for User model with htp_id as username."""
+=======
+>>>>>>> 34ec2d7 (cleanup)
     
     def create_user(self, htp_id, name, email=None, password=None, **extra_fields):
         if not htp_id:
@@ -42,6 +45,7 @@ class UserManager(BaseUserManager):
 
 
 class User(AbstractUser):
+<<<<<<< HEAD
     """
     Custom user model for competition participants.
     Uses htp_id (Hack The Planet ID) as the unique identifier.
@@ -50,6 +54,8 @@ class User(AbstractUser):
     - Regular users: Can access API endpoints only (is_staff=False, is_superuser=False)
     - Superusers: Can access Django admin panel (is_staff=True, is_superuser=True)
     """
+=======
+>>>>>>> 34ec2d7 (cleanup)
     username = None
     htp_id = models.CharField(
         max_length=50,
@@ -101,5 +107,4 @@ class User(AbstractUser):
         return f"{self.htp_id} - {self.name}"
     
     def has_admin_access(self):
-        """Check if user has admin access to Django admin panel."""
         return self.is_superuser and self.is_staff

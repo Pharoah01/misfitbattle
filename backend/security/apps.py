@@ -1,7 +1,3 @@
-"""
-Security App Configuration
-"""
-
 from django.apps import AppConfig
 
 class SecurityConfig(AppConfig):

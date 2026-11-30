@@ -1,14 +1,3 @@
-/**
- * Authentication Context
- * 
- * Security Features:
- * - Access token stored in memory only (React state)
- * - Refresh token in HttpOnly cookie (managed by browser)
- * - Automatic session restoration on mount
- * - Secure logout with backend invalidation
- * - No token exposure to localStorage
- */
-
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -50,17 +39,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const timeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoSubmitCallbackRef = React.useRef<(() => Promise<void>) | null>(null);
 
-  /**
-   * Register auto-submit callback from ChallengePage
-   * This allows the auth context to trigger auto-submit before logout
-   */
   const registerAutoSubmit = useCallback((callback: (() => Promise<void>) | null) => {
     autoSubmitCallbackRef.current = callback;
   }, []);
 
-  /**
-   * Reset inactivity timer
-   */
   const resetInactivityTimer = useCallback(() => {
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
@@ -80,9 +62,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   }, [user]);
 
-  /**
-   * Track user activity
-   */
   useEffect(() => {
     if (!user) return;
 
@@ -108,10 +87,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     };
   }, [user, resetInactivityTimer]);
 
-  /**
-   * Restore session on mount
-   * Attempts to get current user if token exists
-   */
   const restoreSession = useCallback(async () => {
     try {
       setLoading(true);
@@ -141,9 +116,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   }, []);
 
-  /**
-   * Initialize auth state on mount
-   */
   useEffect(() => {
     let mounted = true;
     
@@ -160,10 +132,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     };
   }, []); // Empty dependency array - only run once on mount
 
-  /**
-   * Clear submissions cache when user changes
-   * This prevents cross-user data contamination
-   */
   useEffect(() => {
     queryClient.invalidateQueries({ 
       queryKey: [QUERY_KEYS.SUBMISSIONS],
@@ -171,10 +139,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     });
   }, [user?.id, queryClient]); // Trigger when user ID changes
 
-  /**
-   * Login user
-   * @param data - Login credentials
-   */
   const login = useCallback(async (data: LoginFormData): Promise<void> => {
     try {
       setLoading(true);
@@ -210,10 +174,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   }, [navigate, queryClient]);
 
-  /**
-   * Register new user
-   * @param data - Registration form data
-   */
   const register = useCallback(async (data: RegisterFormData): Promise<void> => {
     try {
       setLoading(true);
@@ -240,10 +200,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   }, [navigate]);
 
-  /**
-   * Logout user
-   * Clears access token and invalidates refresh token on backend
-   */
   const logout = useCallback(async (): Promise<void> => {
     try {
       setLoading(true);
@@ -262,18 +218,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       navigate('/login');
     }
   }, [navigate, queryClient]);
-
-  /**
-   * Clear error message
-   */
   const clearError = useCallback(() => {
     setError(null);
   }, []);
 
-  /**
-   * Refresh user data
-   * Fetches current user data from backend
-   */
   const refreshUser = useCallback(async (): Promise<void> => {
     try {
       const userData = await authAPI.getCurrentUser();
@@ -301,11 +249,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
-/**
- * Hook to use auth context
- * @returns Auth context value
- * @throws Error if used outside AuthProvider
- */
 export const useAuth = (): AuthContextValue => {
   const context = useContext(AuthContext);
   

@@ -1,7 +1,3 @@
-/**
- * Difficulty Level Utilities - Difficulty Levels Feature
- */
-
 export type DifficultyLevel = 'easy' | 'medium' | 'hard';
 
 export interface DifficultyConfig {

@@ -2,27 +2,10 @@ import React, { useState, useCallback, useRef, useEffect } from 'react';
 import Editor from '@monaco-editor/react';
 import type { editor } from 'monaco-editor';
 
-interface CodeEditorProps {
-  language: 'html' | 'css';
-  value: string;
-  onChange: (value: string) => void;
-  height?: string;
-  readOnly?: boolean;
-  options?: editor.IStandaloneEditorConstructionOptions;
-}
+interface CodeEditorProps { language: 'html' | 'css'; value: string; onChange: (value: string) => void; height?: string; readOnly?: boolean; options?: editor.IStandaloneEditorConstructionOptions; }
 
-export const CodeEditor: React.FC<CodeEditorProps> = ({
-  language,
-  value,
-  onChange,
-  height = '300px',
-  readOnly = false,
-  options = {},
-}) => {
-  const [monacoFailed, setMonacoFailed] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const timeoutRef = useRef<number | null>(null);
-  const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
+export const CodeEditor: React.FC<CodeEditorProps> = ({ language, value, onChange, height = '300px', readOnly = false, options = {}, }) => {
+  const [monacoFailed, setMonacoFailed] = useState(false); const [isLoading, setIsLoading] = useState(true); const timeoutRef = useRef<number | null>(null); const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
 
   useEffect(() => {
     return () => {
@@ -45,6 +28,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       timeoutRef.current = null;
     }
 
+<<<<<<< HEAD
     // Block ALL paste — override the clipboard paste action entirely
     const pasteAction = editor.getAction('editor.action.clipboardPasteAction');
     if (pasteAction) {
@@ -99,13 +83,17 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       wordWrapColumn: 80,
       wrappingIndent: 'indent',
       ...options,
+=======
+    editor.updateOptions({ automaticLayout: true, scrollBeyondLastLine: false, minimap: { enabled: false }, wordWrap: 'on', lineNumbers: 'on', folding: true, renderWhitespace: 'selection', fontSize: 14,
+      lineHeight: 1.5, tabSize: 2, insertSpaces: true, detectIndentation: false, scrollbar: { horizontal: 'hidden', vertical: 'auto', horizontalScrollbarSize: 0, verticalScrollbarSize: 8, useShadows: false, verticalHasArrows: false, horizontalHasArrows: false,
+      }, overviewRulerLanes: 0, hideCursorInOverviewRuler: true, overviewRulerBorder: false, wordWrapColumn: 80, wrappingIndent: 'indent', ...options,
+>>>>>>> 34ec2d7 (cleanup)
     });
 
     if (language === 'html') {
       editor.updateOptions({
         suggest: {
-          showKeywords: true,
-          showSnippets: true,
+          showKeywords: true, showSnippets: true,
         },
       });
     }

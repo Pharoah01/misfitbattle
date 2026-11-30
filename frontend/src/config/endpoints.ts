@@ -1,7 +1,3 @@
-/**
- * Obfuscated API Endpoints - Security Feature
- */
-
 const ENDPOINT_MAP = {
   A1: '/api/auth/signin/',
   A2: '/api/auth/signup/', 

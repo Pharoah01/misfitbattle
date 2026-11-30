@@ -167,7 +167,11 @@ class IPMonitoringAdmin(admin.ModelAdmin):
     flagged_status.short_description = 'Status'
     
     def user_list(self, obj):
+<<<<<<< HEAD
         users = obj.users.all()[:5]
+=======
+        users = obj.users.all()[:5]  # Show first 5 users
+>>>>>>> 34ec2d7 (cleanup)
         user_links = []
         for user in users:
             user_links.append(f"{user.htp_id} ({user.name})")

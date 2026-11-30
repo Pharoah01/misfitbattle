@@ -2,7 +2,6 @@
   text-align: center;
 }
 
-/* Global text selection prevention */
 * {
   user-select: none;
   -webkit-user-select: none;
@@ -10,7 +9,6 @@
   -ms-user-select: none;
 }
 
-/* Allow text selection for input fields and textareas */
 input, textarea, [contenteditable="true"] {
   user-select: text;
   -webkit-user-select: text;
@@ -54,7 +52,6 @@ input, textarea, [contenteditable="true"] {
   color: #888;
 }
 
-/* Hide number input spinners for professional look */
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button {
   -webkit-appearance: none;

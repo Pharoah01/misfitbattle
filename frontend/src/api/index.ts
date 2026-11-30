@@ -1,6 +1,3 @@
-/**
- * Central export for all API services
- */
 
 export * from './auth';
 export * from './challenges';

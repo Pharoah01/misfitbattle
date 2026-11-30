@@ -1,7 +1,3 @@
-/**
- * Dashboard Page - Difficulty Levels Feature
- */
-
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth, useChallenges, useSubmissions } from '@/hooks';

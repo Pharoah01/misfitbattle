@@ -1,8 +1,3 @@
-"""
-Security Middleware for API Protection
-Detects and blocks suspicious requests with email alerts
-"""
-
 import json
 import logging
 from django.http import JsonResponse
@@ -15,9 +10,6 @@ import time
 logger = logging.getLogger(__name__)
 
 class APISecurityMiddleware(MiddlewareMixin):
-    """
-    Middleware to detect and block suspicious API requests with admin alerts
-    """
     
     SUSPICIOUS_PATTERNS = [
         '/api/admin/',
@@ -43,9 +35,6 @@ class APISecurityMiddleware(MiddlewareMixin):
     ]
     
     def process_request(self, request):
-        """
-        Process incoming request for security threats
-        """
         if request.path.startswith('/admin/') or request.path.startswith('/static/'):
             return None
             

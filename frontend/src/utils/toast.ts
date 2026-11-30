@@ -1,8 +1,11 @@
+<<<<<<< HEAD
 /**
  * Toast Notification System
  * Styled to match the project's dark/purple theme.
  */
 
+=======
+>>>>>>> 34ec2d7 (cleanup)
 type ToastType = 'success' | 'error' | 'info' | 'warning';
 
 interface ToastOptions {
@@ -125,7 +128,11 @@ class ToastManager {
     }, 200);
   }
 
+<<<<<<< HEAD
   private getColors(type: ToastType) {
+=======
+  private getBackgroundColor(type: ToastType): string {
+>>>>>>> 34ec2d7 (cleanup)
     switch (type) {
       case 'success': return { accent: '#10B981', border: 'rgba(16,185,129,0.25)' };
       case 'error': return { accent: '#EF4444', border: 'rgba(239,68,68,0.25)' };
@@ -135,11 +142,35 @@ class ToastManager {
     }
   }
 
+<<<<<<< HEAD
   success(message: string, options?: ToastOptions) { this.show(message, 'success', options); }
   error(message: string, options?: ToastOptions) { this.show(message, 'error', options); }
   info(message: string, options?: ToastOptions) { this.show(message, 'info', options); }
   warning(message: string, options?: ToastOptions) { this.show(message, 'warning', options); }
   clearAll() { this.toasts.forEach((_, id) => this.remove(id)); }
+=======
+  clearAll(): void {
+    this.toasts.forEach((_, id) => {
+      this.remove(id);
+    });
+  }
+
+  success(message: string, options?: ToastOptions): void {
+    this.show(message, 'success', options);
+  }
+
+  error(message: string, options?: ToastOptions): void {
+    this.show(message, 'error', options);
+  }
+
+  info(message: string, options?: ToastOptions): void {
+    this.show(message, 'info', options);
+  }
+
+  warning(message: string, options?: ToastOptions): void {
+    this.show(message, 'warning', options);
+  }
+>>>>>>> 34ec2d7 (cleanup)
 }
 
 // Inject keyframes

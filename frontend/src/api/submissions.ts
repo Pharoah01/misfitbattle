@@ -1,22 +1,11 @@
-/**
- * Submission API Service
- * Handles all submission-related API calls
- */
-
 import apiClient from './client';
 import type { Submission, SubmissionFormData, SubmissionsResponse } from '@/types';
 
-/**
- * Submit a solution for a challenge
- */
 export const submitSolution = async (data: SubmissionFormData & { is_auto_save?: boolean }): Promise<Submission> => {
   const response = await apiClient.post<Submission>('/api/submissions/', data);
   return response.data;
 };
 
-/**
- * Fetch user's submissions
- */
 export const fetchSubmissions = async (challengeId?: number): Promise<Submission[]> => {
   try {
     const params = challengeId ? { challenge: challengeId } : {};
@@ -45,9 +34,6 @@ export const fetchSubmissions = async (challengeId?: number): Promise<Submission
   }
 };
 
-/**
- * Fetch a single submission by ID
- */
 export const fetchSubmission = async (id: number): Promise<Submission> => {
   const response = await apiClient.get<Submission>(`/api/submissions/${id}/`);
   return response.data;

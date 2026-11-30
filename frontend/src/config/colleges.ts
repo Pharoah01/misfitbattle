@@ -1,7 +1,3 @@
-/**
- * List of colleges/institutions in Old Mahabalipuram Road (OMR), Chennai, Tamil Nadu, India
- */
-
 export const COLLEGES = [
   'Sathyabama Institute of Science and Technology',
   'SRM Institute of Science and Technology',
@@ -32,9 +28,6 @@ export const COLLEGES = [
 
 export type College = typeof COLLEGES[number];
 
-/**
- * Check if a college name is in the predefined list
- */
 export const isValidCollege = (collegeName: string): boolean => {
   return COLLEGES.includes(collegeName as College);
 };

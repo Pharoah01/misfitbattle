@@ -1,9 +1,12 @@
+<<<<<<< HEAD
 /**
  * Complete Profile Page
  * With HTP integration, profiles are auto-completed on registration.
  * This page handles edge cases where profile completion is still needed.
  */
 
+=======
+>>>>>>> 34ec2d7 (cleanup)
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import apiClient from '@/api/client';

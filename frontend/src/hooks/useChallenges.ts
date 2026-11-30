@@ -1,16 +1,9 @@
-/**
- * Custom hook for challenge data management
- */
-
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { fetchChallenges, fetchChallenge, createChallenge, updateChallenge, deleteChallenge } from '@/api/challenges';
 import { QUERY_KEYS, CACHE_TIME } from '@/config/constants';
 import type { Challenge, ChallengeQueryParams } from '@/types';
 import { toast } from '@/utils';
 
-/**
- * Hook to fetch all challenges with optional filters
- */
 export const useChallenges = (params?: ChallengeQueryParams) => {
   return useQuery({
     queryKey: [QUERY_KEYS.CHALLENGES, params],
@@ -19,9 +12,6 @@ export const useChallenges = (params?: ChallengeQueryParams) => {
   });
 };
 
-/**
- * Hook to fetch a single challenge by ID or slug
- */
 export const useChallenge = (idOrSlug: string | number) => {
   return useQuery({
     queryKey: [QUERY_KEYS.CHALLENGES, idOrSlug],
@@ -31,9 +21,6 @@ export const useChallenge = (idOrSlug: string | number) => {
   });
 };
 
-/**
- * Hook to create a new challenge (admin only)
- */
 export const useCreateChallenge = () => {
   const queryClient = useQueryClient();
 
@@ -50,9 +37,6 @@ export const useCreateChallenge = () => {
   });
 };
 
-/**
- * Hook to update an existing challenge (admin only)
- */
 export const useUpdateChallenge = () => {
   const queryClient = useQueryClient();
 
@@ -71,9 +55,6 @@ export const useUpdateChallenge = () => {
   });
 };
 
-/**
- * Hook to delete a challenge (admin only)
- */
 export const useDeleteChallenge = () => {
   const queryClient = useQueryClient();
 

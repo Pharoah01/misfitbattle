@@ -1,8 +1,3 @@
-/**
- * Main Application Component
- * Phase 2: UI Implementation
- */
-
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from '@/contexts';

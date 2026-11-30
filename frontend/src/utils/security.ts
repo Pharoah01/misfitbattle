@@ -1,7 +1,3 @@
-/**
- * Security Utilities - Production Security Features
- */
-
 export const disableConsoleInProduction = (): void => {
   if (import.meta.env.PROD) {
     console.log = () => {};

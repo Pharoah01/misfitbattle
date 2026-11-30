@@ -1,6 +1,3 @@
-"""
-URL configuration for backend project.
-"""
 from django.contrib import admin
 from django.urls import path, include
 from django.conf import settings
@@ -10,7 +7,6 @@ from django.views.generic import TemplateView
 import os
 
 def robots_txt(request):
-    """Serve robots.txt file"""
     robots_path = os.path.join(settings.BASE_DIR, 'static', 'robots.txt')
     try:
         with open(robots_path, 'r') as f:

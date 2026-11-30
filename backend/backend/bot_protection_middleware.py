@@ -1,19 +1,9 @@
-"""
-Bot Protection Middleware
-Additional layer of protection against malicious bots and scanners
-"""
-
 from django.http import HttpResponseForbidden
 from django.utils.deprecation import MiddlewareMixin
 import re
 
 
 class BotProtectionMiddleware(MiddlewareMixin):
-    """
-    Middleware to block malicious bots and scanners
-    Works in conjunction with robots.txt
-    """
-    
     BLOCKED_USER_AGENTS = [
         r'sqlmap', r'nikto', r'nmap', r'masscan', r'zmap',
         r'gobuster', r'dirb', r'dirbuster', r'wpscan', r'nuclei',
@@ -33,9 +23,6 @@ class BotProtectionMiddleware(MiddlewareMixin):
     BLOCKED_PATTERNS = [re.compile(pattern, re.IGNORECASE) for pattern in BLOCKED_USER_AGENTS]
     
     def process_request(self, request):
-        """
-        Check if the request is from a blocked bot
-        """
         if request.path.startswith('/admin/') or request.META.get('ADMIN_ACCESS'):
             return None
             
@@ -57,9 +44,6 @@ class BotProtectionMiddleware(MiddlewareMixin):
         return None
     
     def process_response(self, request, response):
-        """
-        Add security headers to discourage bots
-        """
         response['X-Robots-Tag'] = 'noindex, nofollow, noarchive, nosnippet, noimageindex'
         
         response['X-Content-Type-Options'] = 'nosniff'

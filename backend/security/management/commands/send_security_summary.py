@@ -1,8 +1,3 @@
-"""
-Management command to send daily security summary to WhatsApp
-Usage: python manage.py send_security_summary
-"""
-
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 from datetime import datetime, timedelta

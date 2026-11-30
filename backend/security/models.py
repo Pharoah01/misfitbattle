@@ -1,16 +1,9 @@
-"""
-Security Models for IP Blocking and Incident Tracking
-"""
-
 from django.db import models
 from django.utils import timezone
 from datetime import timedelta
 import json
 
 class SecurityIncident(models.Model):
-    """
-    Track all security incidents for analysis and alerting
-    """
     INCIDENT_TYPES = [
         ('SUSPICIOUS_PATTERN', 'Suspicious Pattern Detected'),
         ('SQL_INJECTION', 'SQL Injection Attempt'),
@@ -50,9 +43,6 @@ class SecurityIncident(models.Model):
         return f"{self.incident_type} from {self.ip_address} at {self.timestamp}"
 
 class BlockedIP(models.Model):
-    """
-    Track blocked IP addresses with reasons and duration
-    """
     BLOCK_REASONS = [
         ('MANUAL', 'Manually Blocked by Admin'),
         ('AUTO_SUSPICIOUS', 'Auto-blocked for Suspicious Activity'),
@@ -90,9 +80,6 @@ class BlockedIP(models.Model):
 
 
 class SecurityAlert(models.Model):
-    """
-    Track sent security alerts to prevent spam
-    """
     ALERT_TYPES = [
         ('INCIDENT', 'Security Incident Alert'),
         ('BLOCK', 'IP Block Notification'),

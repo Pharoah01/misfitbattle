@@ -1,8 +1,3 @@
-/**
- * Challenge Page - Production Grade
- * Full viewport coding interface optimized for competitions
- */
-
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useChallenge, useSubmitSolution, useSubmissions } from '@/hooks';

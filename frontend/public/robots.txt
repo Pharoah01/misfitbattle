@@ -1,7 +1,3 @@
-# Robots.txt for Misfits Battle - Security-focused bot blocking
-# Last updated: 2026-03-13
-
-# Allow legitimate search engines
 User-agent: Googlebot
 Allow: /
 Disallow: /api/
@@ -26,7 +22,6 @@ Disallow: /dashboard/
 Disallow: /profile/
 Disallow: /play/
 
-# Block all scanning and attack tools
 User-agent: sqlmap
 Disallow: /
 
@@ -108,7 +103,6 @@ Disallow: /
 User-agent: Insomnia
 Disallow: /
 
-# Block common scraping tools
 User-agent: scrapy
 Disallow: /
 
@@ -124,7 +118,6 @@ Disallow: /
 User-agent: headless
 Disallow: /
 
-# Block vulnerability scanners
 User-agent: *scanner*
 Disallow: /
 
@@ -146,7 +139,6 @@ Disallow: /
 User-agent: *vuln*
 Disallow: /
 
-# Block bots with suspicious patterns
 User-agent: *bot*
 Disallow: /api/
 Disallow: /admin/
@@ -168,7 +160,6 @@ Disallow: /dashboard/
 Disallow: /profile/
 Disallow: /play/
 
-# Default rule for all other bots
 User-agent: *
 Disallow: /api/
 Disallow: /admin/
@@ -180,8 +171,4 @@ Disallow: /complete-profile/
 Disallow: /rules/
 Allow: /
 
-# Crawl delay for all bots (seconds)
 Crawl-delay: 10
-
-# Sitemap location (optional - create if needed)
-# Sitemap: https://binarymisfits.info/sitemap.xml

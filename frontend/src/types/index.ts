@@ -1,7 +1,3 @@
-/**
- * Central export for all TypeScript types
- */
-
 export type {
   User,
   Challenge,

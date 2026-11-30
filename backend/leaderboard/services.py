@@ -15,6 +15,7 @@ from decimal import Decimal
 
 
 def calculate_leaderboard():
+<<<<<<< HEAD
     """
     Calculate team-based leaderboard with pixel-match scoring.
     
@@ -93,6 +94,14 @@ def calculate_leaderboard():
             x['last_submission_time'],
             x['total_code_length'],
             x['team_name'].lower(),
+=======
+    user_challenge_points = (
+        Submission.objects
+        .values('user_id', 'challenge_id')
+        .annotate(
+            max_points=Max('challenge__points'),
+            earliest_submission=Min('submitted_at')
+>>>>>>> 34ec2d7 (cleanup)
         )
     )
     

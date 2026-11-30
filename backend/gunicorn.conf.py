@@ -28,15 +28,16 @@ limit_request_field_size = 8190
 proc_name = 'misfits_battle'
 
 def on_starting(server):
-    """Called just before the master process is initialized."""
     print("Starting Gunicorn server...")
 
 def on_reload(server):
-    """Called to recycle workers during a reload via SIGHUP."""
     print("Reloading Gunicorn server...")
 
 def when_ready(server):
+<<<<<<< HEAD
     """Called just after the server is started. Run recovery."""
+=======
+>>>>>>> 34ec2d7 (cleanup)
     print(f"Gunicorn server is ready. Listening on {bind}")
     # Run recovery on startup
     import subprocess
@@ -49,5 +50,4 @@ def when_ready(server):
         print(f"Recovery failed to start: {e}")
 
 def on_exit(server):
-    """Called just before exiting Gunicorn."""
     print("Shutting down Gunicorn server...")

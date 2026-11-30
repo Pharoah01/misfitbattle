@@ -1,8 +1,11 @@
+<<<<<<< HEAD
 /**
  * Login Page
  * Allows users to authenticate with HTPID and password
  */
 
+=======
+>>>>>>> 34ec2d7 (cleanup)
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks';

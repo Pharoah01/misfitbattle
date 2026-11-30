@@ -3,10 +3,6 @@ from django.conf import settings
 
 
 class Submission(models.Model):
-    """
-    User submission for a specific challenge.
-    Stores sanitized HTML/CSS code.
-    """
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,

@@ -1,8 +1,3 @@
-/**
- * Privacy Notice Component
- * Displays privacy information about IP logging and security monitoring
- */
-
 import React from 'react';
 
 interface PrivacyNoticeProps {

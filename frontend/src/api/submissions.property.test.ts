@@ -4,23 +4,6 @@ import { fetchSubmissions } from './submissions';
 import apiClient from './client';
 import type { Submission } from '@/types';
 
-/**
- * Property-Based Test: Bug Condition Exploration - Paginated Response Parsing Failure
- * 
- * **Validates: Requirements 1.3, 2.3**
- * 
- * CRITICAL: This test MUST FAIL on unfixed code - failure confirms the bug exists
- * 
- * Property 1: Fault Condition - Paginated Response Parsing Failure
- * 
- * For any paginated API response where the backend returns submission data in the format 
- * `{results: Submission[]}`, the fetchSubmissions function SHALL correctly parse the 
- * response and extract only the authenticated user's submissions array.
- * 
- * This test encodes the expected behavior - it will validate the fix when it passes 
- * after implementation. The goal is to surface counterexamples that demonstrate 
- * the bug exists in the current unfixed code.
- */
 
 describe('Property Test: Bug Condition Exploration - Paginated Response Parsing', () => {
   beforeEach(() => {
@@ -31,9 +14,6 @@ describe('Property Test: Bug Condition Exploration - Paginated Response Parsing'
     vi.restoreAllMocks();
   });
 
-  /**
-   * Arbitrary generator for valid Submission objects
-   */
   const submissionArbitrary: fc.Arbitrary<Submission> = fc.record({
     id: fc.integer({ min: 1, max: 100000 }),
     challenge: fc.integer({ min: 1, max: 1000 }),
@@ -49,9 +29,6 @@ describe('Property Test: Bug Condition Exploration - Paginated Response Parsing'
     code_length: fc.integer({ min: 20, max: 2000 })
   });
 
-  /**
-   * Arbitrary generator for paginated API responses with submission arrays
-   */
   const paginatedResponseArbitrary = fc.record({
     results: fc.array(submissionArbitrary, { minLength: 1, maxLength: 10 }),
     count: fc.integer({ min: 1, max: 100 }),
@@ -59,13 +36,6 @@ describe('Property Test: Bug Condition Exploration - Paginated Response Parsing'
     previous: fc.oneof(fc.constant(null), fc.webUrl())
   });
 
-  /**
-   * CRITICAL TEST: This test MUST FAIL on unfixed code to prove the bug exists
-   * 
-   * Test that fetchSubmissions correctly parses paginated response `{results: [submissions]}`
-   * for all valid submission arrays. When this test fails, it will surface counterexamples
-   * that demonstrate the parsing failure bug.
-   */
   it('Property 1: Fault Condition - fetchSubmissions correctly parses paginated responses', async () => {
     await fc.assert(
       fc.asyncProperty(paginatedResponseArbitrary, async (paginatedResponse) => {

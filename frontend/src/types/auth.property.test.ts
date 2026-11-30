@@ -2,21 +2,6 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fc from 'fast-check';
 import type { User, AuthResponse } from './models';
 
-/**
- * Property-Based Test for Authentication State Consistency
- * 
- * **Validates: Requirements 1.1, 1.2, 2.1, 2.2**
- * 
- * Property 1: Authentication State Consistency
- * Universal Quantification: ∀ user sessions, if a valid token exists in localStorage,
- * then isAuthenticated === true AND user object is populated
- * 
- * This test verifies that:
- * 1. When valid tokens are stored, authentication state is consistent
- * 2. When tokens are removed, authentication state is cleared
- * 3. Token refresh maintains authentication state
- * 4. Invalid tokens trigger proper cleanup
- */
 
 describe('Property Test: Authentication State Consistency', () => {
   beforeEach(() => {
@@ -27,16 +12,10 @@ describe('Property Test: Authentication State Consistency', () => {
     localStorage.clear();
   });
 
-  /**
-   * Arbitrary generator for valid JWT-like tokens
-   */
   const tokenArbitrary = fc.string({ minLength: 20, maxLength: 200 }).map(
     (str) => `eyJ${str.replace(/[^A-Za-z0-9]/g, '')}`
   );
 
-  /**
-   * Arbitrary generator for User objects
-   */
     const userArbitrary: fc.Arbitrary<User> = fc.record({
 
     id: fc.integer({ min: 1, max: 100000 }),
@@ -62,9 +41,6 @@ describe('Property Test: Authentication State Consistency', () => {
         .map((ts) => new Date(ts).toISOString()),
 
     });
-  /**
-   * Arbitrary generator for AuthResponse objects
-   */
   const authResponseArbitrary: fc.Arbitrary<AuthResponse> = fc.record({
     access: tokenArbitrary,
     refresh: tokenArbitrary,

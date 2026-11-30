@@ -1,14 +1,3 @@
-/**
- * Preservation Property Tests - Cross-User Submission Fix
- * 
- * **Property 2: Preservation** - Backend Filtering and Non-Submission Functionality
- * 
- * These tests capture the current behavior of non-buggy functionality that must be preserved
- * after implementing the fix. They run on UNFIXED code and should PASS to establish baseline.
- * 
- * **Validates: Requirements 3.1, 3.2, 3.3, 3.4**
- */
-
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import fc from 'fast-check';
 import { submitSolution, fetchSubmission } from '@/api/submissions';

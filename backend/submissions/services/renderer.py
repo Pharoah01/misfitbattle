@@ -1,7 +1,3 @@
-"""
-HTML/CSS Rendering Service
-Renders user submissions to PNG images using Playwright.
-"""
 import os
 import re
 import asyncio
@@ -12,31 +8,18 @@ import bleach
 
 
 class RenderTimeoutError(Exception):
-    """Raised when rendering exceeds timeout limit."""
     pass
 
 
 class RenderSizeError(Exception):
-    """Raised when rendered image exceeds size limit."""
     pass
 
 
 class RenderError(Exception):
-    """Raised for general rendering failures."""
     pass
 
 
 class HTMLRenderer:
-    """
-    Renders HTML/CSS submissions to PNG images using Playwright.
-    
-    Features:
-    - Sandboxed browser context with JavaScript disabled
-    - 10-second timeout for rendering
-    - 5MB maximum image size
-    - HTML sanitization before rendering
-    """
-    
     def __init__(self):
         self.timeout_ms = 10000  # 10 seconds
         self.max_image_size_bytes = 5 * 1024 * 1024  # 5MB
@@ -50,23 +33,6 @@ class HTMLRenderer:
         challenge_name: str,
         user_email: str
     ) -> str:
-        """
-        Renders HTML/CSS to PNG image.
-        
-        Args:
-            html_code: User's HTML code
-            css_code: User's CSS code
-            challenge_name: Name of the challenge
-            user_email: Email of the user
-        
-        Returns:
-            str: File path to saved image (relative to MEDIA_ROOT)
-        
-        Raises:
-            RenderTimeoutError: If rendering exceeds timeout
-            RenderSizeError: If image exceeds size limit
-            RenderError: For other rendering failures
-        """
         try:
             filename = self._generate_filename(challenge_name, user_email)
             
@@ -122,16 +88,7 @@ class HTMLRenderer:
             raise RenderError(f"Rendering failed: {str(e)}")
     
     def _sanitize_html(self, html: str, css: str) -> str:
-        """
-        Sanitize and combine HTML/CSS into single document.
         
-        Args:
-            html: User's HTML code
-            css: User's CSS code
-        
-        Returns:
-            str: Complete HTML document with sanitized content
-        """
         allowed_tags = [
             'div', 'span', 'p', 'a', 'img', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
             'ul', 'ol', 'li', 'table', 'tr', 'td', 'th', 'thead', 'tbody',
@@ -183,21 +140,6 @@ class HTMLRenderer:
         return html_document
     
     def _generate_filename(self, challenge_name: str, user_email: str) -> str:
-        """
-        Generate sanitized filename from challenge name and user email.
-        
-        Format: {challenge-name}-{user-email}.png
-        - Convert to lowercase
-        - Replace spaces with hyphens
-        - Remove special characters
-        
-        Args:
-            challenge_name: Name of the challenge
-            user_email: Email of the user
-        
-        Returns:
-            str: Sanitized filename
-        """
         challenge_slug = challenge_name.lower()
         email_slug = user_email.lower()
         

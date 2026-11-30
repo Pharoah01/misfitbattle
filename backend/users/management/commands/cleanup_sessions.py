@@ -1,8 +1,3 @@
-"""
-Management command to cleanup expired sessions
-Run this as a cron job: python manage.py cleanup_sessions
-"""
-
 from django.core.management.base import BaseCommand
 from users.session_service import SessionSecurityService
 

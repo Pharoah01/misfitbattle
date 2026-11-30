@@ -2,7 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Base styles */
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
@@ -23,7 +22,6 @@ code {
   box-sizing: border-box;
 }
 
-/* Input field styles - prevent browser defaults */
 input[type="text"],
 input[type="password"],
 input[type="email"],
@@ -41,7 +39,6 @@ textarea::placeholder {
   opacity: 1;
 }
 
-/* Prevent autofill from changing colors */
 input:-webkit-autofill,
 input:-webkit-autofill:hover,
 input:-webkit-autofill:focus,
@@ -51,7 +48,6 @@ input:-webkit-autofill:active {
   caret-color: #FFFFFF !important;
 }
 
-/* Custom animations */
 @keyframes slideIn {
   from {
     transform: translateX(100%);
@@ -82,7 +78,6 @@ input:-webkit-autofill:active {
   animation: slideOut 0.3s ease-in;
 }
 
-/* Skeleton loader animation */
 @keyframes pulse {
   0%, 100% {
     opacity: 1;

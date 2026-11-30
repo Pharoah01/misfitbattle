@@ -1,7 +1,3 @@
-/**
- * Submission Success Modal - Shows after successful challenge submission
- */
-
 import React, { useEffect, useState } from 'react';
 import type { Challenge } from '@/types';
 

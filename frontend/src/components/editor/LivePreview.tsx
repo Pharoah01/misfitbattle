@@ -1,8 +1,3 @@
-/**
- * Live Preview Component
- * Renders HTML/CSS in a sandboxed iframe
- */
-
 import React, { useEffect, useRef } from 'react';
 
 interface LivePreviewProps {

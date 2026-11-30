@@ -1,14 +1,3 @@
-/**
- * Protected Route Component
- * 
- * Security Features:
- * - Prevents unauthenticated access
- * - Optional admin-only routes
- * - Profile completion enforcement
- * - No route flashing (shows loading state)
- * - Automatic redirect to login
- */
-
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts';

@@ -1,9 +1,12 @@
+<<<<<<< HEAD
 /**
  * Register Page
  * Allows new users to create an account using their HTPID.
  * Name, email, and college are fetched automatically from the Hack The Planet API.
  */
 
+=======
+>>>>>>> 34ec2d7 (cleanup)
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks';
@@ -30,9 +33,6 @@ export const Register: React.FC = () => {
     }
   }, [isAuthenticated, navigate]);
 
-  /**
-   * Validate form data
-   */
   const validate = (): boolean => {
     const newErrors: Partial<RegisterFormData> = {};
 
@@ -58,9 +58,6 @@ export const Register: React.FC = () => {
     return Object.keys(newErrors).length === 0;
   };
 
-  /**
-   * Handle form submission
-   */
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -80,9 +77,6 @@ export const Register: React.FC = () => {
     }
   };
 
-  /**
-   * Handle input change
-   */
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));

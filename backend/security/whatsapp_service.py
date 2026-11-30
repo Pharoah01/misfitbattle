@@ -1,8 +1,3 @@
-"""
-WhatsApp Security Alert Service
-Sends security incidents and IP blocking notifications to WhatsApp
-"""
-
 import requests
 import logging
 from django.conf import settings
@@ -12,10 +7,6 @@ import json
 logger = logging.getLogger(__name__)
 
 class WhatsAppSecurityService:
-    """
-    Service for sending security alerts to WhatsApp
-    Supports multiple WhatsApp API providers
-    """
     
     def __init__(self):
         self.api_provider = getattr(settings, 'WHATSAPP_API_PROVIDER', 'twilio')  # 'twilio', 'whatsapp_business', 'ultramsg'
@@ -37,9 +28,6 @@ class WhatsAppSecurityService:
         self.critical_incidents = ['SQL_INJECTION', 'PATH_TRAVERSAL', 'AUTOMATED_TOOL']
     
     def send_security_incident_alert(self, incident):
-        """
-        Send WhatsApp alert for security incident
-        """
         if not self.enabled or not self.admin_numbers:
             return False
         
@@ -56,9 +44,6 @@ class WhatsAppSecurityService:
         return success
     
     def send_ip_block_alert(self, blocked_ip):
-        """
-        Send WhatsApp alert for IP blocking
-        """
         if not self.enabled or not self.admin_numbers:
             return False
         

@@ -1,7 +1,3 @@
-/**
- * Type definitions for API models - Difficulty Levels Feature
- */
-
 export interface User {
   id: number;
   htp_id: string;
@@ -103,9 +99,6 @@ export interface SubmissionFormData {
   css_code: string;
   is_auto_save?: boolean;
 }
-/**
- * Paginated API response structure
- */
 export interface PaginatedResponse<T> {
   results: T[];
   count: number;
@@ -113,7 +106,4 @@ export interface PaginatedResponse<T> {
   previous: string | null;
 }
 
-/**
- * Specific type for paginated submissions response
- */
 export type SubmissionsResponse = Submission[] | PaginatedResponse<Submission>;

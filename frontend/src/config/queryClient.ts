@@ -1,19 +1,6 @@
-/**
- * React Query Configuration
- * 
- * Features:
- * - Sensible cache times
- * - Retry policies
- * - Global error handling
- * - Stale-while-revalidate strategy
- */
-
 import { QueryClient } from '@tanstack/react-query';
 import { CACHE_TIME } from './constants';
 
-/**
- * Create and configure React Query client
- */
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -51,9 +38,6 @@ export const queryClient = new QueryClient({
   },
 });
 
-/**
- * Query keys for consistent cache management
- */
 export const queryKeys = {
   currentUser: ['auth', 'me'] as const,
   

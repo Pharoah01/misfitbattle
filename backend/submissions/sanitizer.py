@@ -37,18 +37,12 @@ def sanitize_html(html_code):
 
 
 def remove_event_handlers(html_code):
-    """
-    Remove all on* event handler attributes.
-    """
     pattern = r'\s+on\w+\s*=\s*["\'][^"\']*["\']'
     cleaned = re.sub(pattern, '', html_code, flags=re.IGNORECASE)
     return cleaned
 
 
 def sanitize_css(css_code):
-    """
-    Basic CSS sanitization to remove javascript: URLs.
-    """
     cleaned = re.sub(
         r'javascript\s*:',
         '',
@@ -59,12 +53,6 @@ def sanitize_css(css_code):
 
 
 def sanitize_submission(html_code, css_code):
-    """
-    Sanitize both HTML and CSS code.
-    
-    Returns:
-        tuple: (sanitized_html, sanitized_css)
-    """
     return (
         sanitize_html(html_code),
         sanitize_css(css_code)

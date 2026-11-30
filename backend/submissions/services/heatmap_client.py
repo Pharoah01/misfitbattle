@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 """
 Image Similarity Comparison — Direct pixel comparison using Pillow.
 No external service needed.
@@ -18,10 +19,21 @@ class HeatmapAPIError(Exception):
 
 class HeatmapTimeoutError(HeatmapAPIError):
     """Kept for backwards compatibility."""
+=======
+import requests
+from django.conf import settings
+
+
+class HeatmapAPIError(Exception):
+    pass
+
+class HeatmapTimeoutError(Exception):
+>>>>>>> 34ec2d7 (cleanup)
     pass
 
 
 class HeatmapComparisonClient:
+<<<<<<< HEAD
     """
     Direct pixel-level image comparison.
     Compares two images and returns similarity score.
@@ -31,6 +43,17 @@ class HeatmapComparisonClient:
         # base_url kept for interface compatibility, not used
         pass
 
+=======
+    
+    def __init__(self, base_url=None):
+        self.base_url = base_url or getattr(
+            settings,
+            'HEATMAP_API_URL',
+            'http://localhost:5000'
+        )
+        self.timeout = getattr(settings, 'HEATMAP_API_TIMEOUT', 30)
+    
+>>>>>>> 34ec2d7 (cleanup)
     def compare_submission(
         self,
         challenge_name: str,
@@ -38,6 +61,7 @@ class HeatmapComparisonClient:
         image_path: str,
         ground_truth_path: str
     ) -> float:
+<<<<<<< HEAD
         """
         Compare rendered submission against ground truth using pixel diff.
 
@@ -55,6 +79,17 @@ class HeatmapComparisonClient:
         if not Path(ground_truth_path).exists():
             raise HeatmapAPIError(f"Ground truth not found: {ground_truth_path}")
 
+=======
+        endpoint = f"{self.base_url}/compare"
+        
+        payload = {
+            'challenge_name': challenge_name,
+            'user_name': user_name,
+            'image_path': image_path,
+            'ground_truth': ground_truth_path
+        }
+        
+>>>>>>> 34ec2d7 (cleanup)
         try:
             # Load both images
             submission_img = Image.open(image_path).convert('RGB')

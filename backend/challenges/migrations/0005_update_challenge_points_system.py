@@ -2,7 +2,6 @@
 from django.db import migrations
 
 def update_challenge_points(apps, schema_editor):
-    """Update challenge points based on difficulty levels"""
     Challenge = apps.get_model('challenges', 'Challenge')
     
     DIFFICULTY_POINTS = {
@@ -17,7 +16,6 @@ def update_challenge_points(apps, schema_editor):
         challenge.save()
 
 def reverse_challenge_points(apps, schema_editor):
-    """Reverse the points update (set back to 100)"""
     Challenge = apps.get_model('challenges', 'Challenge')
     
     for challenge in Challenge.objects.all():

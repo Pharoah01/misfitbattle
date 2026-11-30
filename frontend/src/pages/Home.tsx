@@ -1,8 +1,12 @@
+<<<<<<< HEAD
 /**
  * Home/Landing Page — Competition-focused with event branding
  */
 
 import React, { useState, useEffect } from 'react';
+=======
+import React, { useEffect } from 'react';
+>>>>>>> 34ec2d7 (cleanup)
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks';
 import apiClient from '@/api/client';

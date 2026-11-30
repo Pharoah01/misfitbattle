@@ -1,8 +1,3 @@
-/**
- * Skeleton Loader Component
- * Shows loading placeholders while content is being fetched
- */
-
 import React from 'react';
 
 interface SkeletonLoaderProps {

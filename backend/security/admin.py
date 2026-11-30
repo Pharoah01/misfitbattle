@@ -1,7 +1,3 @@
-"""
-Django Admin for Security Management
-"""
-
 from django.contrib import admin
 from django.utils.html import format_html
 from django.urls import path, reverse

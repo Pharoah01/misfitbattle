@@ -1,7 +1,3 @@
-/**
- * Rules Popup Component - Challenge Rules Modal
- */
-
 import React from 'react';
 import type { DifficultyLevel } from '@/utils/difficulty';
 

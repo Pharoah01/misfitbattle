@@ -1,7 +1,3 @@
-"""
-Django settings for backend project.
-"""
-
 from pathlib import Path
 import os
 from datetime import timedelta
@@ -443,6 +439,7 @@ WHATSAPP_PHONE_NUMBER_ID = os.getenv('WHATSAPP_PHONE_NUMBER_ID', '')
 
 ULTRAMSG_TOKEN = os.getenv('ULTRAMSG_TOKEN', '')
 ULTRAMSG_INSTANCE_ID = os.getenv('ULTRAMSG_INSTANCE_ID', '')
+<<<<<<< HEAD
 
 # =============================================================================
 # COMPETITION TIMING
@@ -463,3 +460,5 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # PRACTICE MODE
 # =============================================================================
 PRACTICE_MODE_ENABLED = os.getenv('PRACTICE_MODE_ENABLED', 'False') == 'True'
+=======
+>>>>>>> 34ec2d7 (cleanup)

@@ -1,16 +1,3 @@
-/**
- * Unit tests for Axios API client configuration
- * 
- * Tests verify:
- * - Base URL is set from environment variable
- * - withCredentials is enabled for CORS
- * - Content-Type header is set to application/json
- * - Request interceptor adds Authorization header with Bearer token
- * - Response interceptor handles 401 errors with token refresh
- * 
- * Requirements: 2.1, 2.2, 2.3, 2.5, 2.7, 11.2, 16.1, 16.6
- */
-
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import axios from 'axios';
 import apiClient from './client';

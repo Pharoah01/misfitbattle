@@ -40,11 +40,15 @@ class UserSerializer(serializers.ModelSerializer):
 
 
 class LoginSerializer(serializers.Serializer):
+<<<<<<< HEAD
     """Serializer for login endpoint."""
     htp_id = serializers.CharField(
         required=True,
         help_text="Hack The Planet ID (e.g., HTP-2026-X7K2)"
     )
+=======
+    register_number = serializers.CharField(required=True)
+>>>>>>> 34ec2d7 (cleanup)
     password = serializers.CharField(
         required=True,
         write_only=True,

@@ -1,9 +1,13 @@
+<<<<<<< HEAD
 /**
  * Profile Page - Purple Cyber-Tech Theme
  * User profile and submission history with modern design
  */
 
 import React, { useState, useEffect } from 'react';
+=======
+import React from 'react';
+>>>>>>> 34ec2d7 (cleanup)
 import { useNavigate } from 'react-router-dom';
 import { useAuth, useSubmissions } from '@/hooks';
 import apiClient from '@/api/client';

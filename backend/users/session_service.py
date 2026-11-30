@@ -1,8 +1,3 @@
-"""
-Session Security Service
-Handles session creation, validation, and security monitoring
-"""
-
 import uuid
 import logging
 from datetime import timedelta
@@ -16,9 +11,6 @@ logger = logging.getLogger(__name__)
 
 
 class SessionSecurityService:
-    """
-    Service for managing secure user sessions
-    """
     
     @staticmethod
     def get_client_ip(request):
@@ -32,14 +24,10 @@ class SessionSecurityService:
 
     @staticmethod
     def get_user_agent(request):
-        """Extract user agent from request"""
         return request.META.get('HTTP_USER_AGENT', '')
 
     @staticmethod
     def create_session(user, request):
-        """
-        Create new session for user, invalidating any existing sessions
-        """
         ip_address = SessionSecurityService.get_client_ip(request)
         user_agent = SessionSecurityService.get_user_agent(request)
         
@@ -74,9 +62,6 @@ class SessionSecurityService:
 
     @staticmethod
     def validate_session(user, session_id):
-        """
-        Validate if session is active and belongs to user
-        """
         try:
             session = UserSession.objects.get(
                 user=user,
@@ -100,9 +85,6 @@ class SessionSecurityService:
 
     @staticmethod
     def invalidate_session(user):
-        """
-        Invalidate user's active session
-        """
         try:
             session = UserSession.objects.get(user=user, is_active=True)
             session.invalidate()
@@ -113,9 +95,6 @@ class SessionSecurityService:
 
     @staticmethod
     def log_login_attempt(user=None, register_number=None, ip_address=None, user_agent='', success=False):
-        """
-        Log login attempt for security monitoring
-        """
         attempt = LoginAttempt.objects.create(
             user=user,
             register_number=register_number or (user.htp_id if user else ''),
@@ -131,9 +110,6 @@ class SessionSecurityService:
 
     @staticmethod
     def update_ip_monitoring(ip_address, user):
-        """
-        Update IP monitoring for contest integrity
-        """
         ip_monitor, created = IPMonitoring.objects.get_or_create(
             ip_address=ip_address,
             defaults={'user_count': 0}
@@ -148,9 +124,6 @@ class SessionSecurityService:
 
     @staticmethod
     def check_suspicious_login(user, ip_address, country):
-        """
-        Check for suspicious login patterns
-        """
         recent_attempts = LoginAttempt.objects.filter(
             user=user,
             success=True,
@@ -171,9 +144,6 @@ class SessionSecurityService:
 
     @staticmethod
     def get_session_info(user):
-        """
-        Get current session information for user
-        """
         try:
             session = UserSession.objects.get(user=user, is_active=True)
             return {
@@ -190,9 +160,6 @@ class SessionSecurityService:
 
     @staticmethod
     def force_logout_user(user, admin_user=None):
-        """
-        Force logout user (admin function)
-        """
         success = SessionSecurityService.invalidate_session(user)
         if success and admin_user:
             logger.info(f"Admin {admin_user.htp_id} forced logout of user {user.htp_id}")
@@ -200,9 +167,6 @@ class SessionSecurityService:
 
     @staticmethod
     def cleanup_expired_sessions():
-        """
-        Cleanup expired sessions (run as periodic task)
-        """
         expired_sessions = UserSession.objects.filter(
             is_active=True,
             last_activity__lt=timezone.now() - timedelta(minutes=30)
@@ -216,9 +180,6 @@ class SessionSecurityService:
 
     @staticmethod
     def get_security_stats():
-        """
-        Get security statistics for admin dashboard
-        """
         return {
             'active_sessions': UserSession.objects.filter(is_active=True).count(),
             'total_sessions_today': UserSession.objects.filter(

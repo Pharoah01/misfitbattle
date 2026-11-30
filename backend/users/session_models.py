@@ -1,8 +1,3 @@
-"""
-Session Security Models
-Handles single active session per user, IP tracking, and security monitoring
-"""
-
 import uuid
 from django.db import models
 from django.contrib.auth import get_user_model
@@ -23,10 +18,6 @@ User = get_user_model()
 
 
 class UserSession(models.Model):
-    """
-    Tracks active user sessions with security features
-    Only one active session per user allowed
-    """
     user = models.OneToOneField(
         User, 
         on_delete=models.CASCADE, 
@@ -72,12 +63,10 @@ class UserSession(models.Model):
         return f"{self.user.htp_id} - {self.ip_address} ({self.country})"
 
     def get_location_info(self):
-        """Disabled - only IP logging is needed"""
         self.country = ''
         self.city = ''
 
     def is_session_expired(self, timeout_minutes=30):
-        """Check if session has expired due to inactivity"""
         if not self.is_active:
             return True
         
@@ -85,15 +74,11 @@ class UserSession(models.Model):
         return self.last_activity < timeout
 
     def invalidate(self):
-        """Invalidate this session"""
         self.is_active = False
         self.save(update_fields=['is_active'])
 
 
 class LoginAttempt(models.Model):
-    """
-    Track login attempts for security monitoring
-    """
     user = models.ForeignKey(
         User, 
         on_delete=models.CASCADE, 
@@ -134,9 +119,6 @@ class LoginAttempt(models.Model):
 
 
 class SecurityAlert(models.Model):
-    """
-    Security alerts for suspicious activities
-    """
     ALERT_TYPES = [
         ('suspicious_login', 'Suspicious Login Location'),
         ('multiple_accounts', 'Multiple Accounts Same IP'),
@@ -185,7 +167,6 @@ class SecurityAlert(models.Model):
         return f"{self.get_alert_type_display()} - {self.ip_address}"
 
     def resolve(self, resolved_by=None):
-        """Mark alert as resolved"""
         self.resolved = True
         self.resolved_at = timezone.now()
         self.resolved_by = resolved_by
@@ -193,9 +174,6 @@ class SecurityAlert(models.Model):
 
 
 class IPMonitoring(models.Model):
-    """
-    Monitor IP addresses for contest integrity
-    """
     ip_address = models.GenericIPAddressField(unique=True)
     user_count = models.PositiveIntegerField(default=0)
     users = models.ManyToManyField(User, related_name='monitored_ips')
@@ -218,12 +196,10 @@ class IPMonitoring(models.Model):
         return f"{self.ip_address} ({self.user_count} users)"
 
     def get_location_info(self):
-        """Disabled - only IP logging is needed"""
         self.country = ''
         self.city = ''
 
     def add_user(self, user):
-        """Add user to this IP monitoring"""
         if not self.users.filter(id=user.id).exists():
             self.users.add(user)
             self.user_count = self.users.count()

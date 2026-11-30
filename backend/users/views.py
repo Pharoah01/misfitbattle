@@ -29,6 +29,7 @@ SKIP_ELIGIBILITY_CHECK = os.environ.get('SKIP_CSS_BATTLE_CHECK', 'False') == 'Tr
 
 
 class SignUpView(generics.CreateAPIView):
+<<<<<<< HEAD
     """
     User registration endpoint.
     
@@ -39,6 +40,8 @@ class SignUpView(generics.CreateAPIView):
     4. Creates local user with those details
     5. Returns auth token + user data
     """
+=======
+>>>>>>> 34ec2d7 (cleanup)
     serializer_class = UserRegistrationSerializer
     permission_classes = [AllowAny]
     throttle_classes = [AuthRateThrottle]
@@ -172,10 +175,13 @@ class SignUpView(generics.CreateAPIView):
 
 
 class SignInView(generics.GenericAPIView):
+<<<<<<< HEAD
     """
     User login endpoint.
     Authenticates user with HTPID and password.
     """
+=======
+>>>>>>> 34ec2d7 (cleanup)
     serializer_class = LoginSerializer
     permission_classes = [AllowAny]
     throttle_classes = [LoginRateThrottle]
@@ -238,7 +244,10 @@ class SignInView(generics.GenericAPIView):
 
 
 class SignOutView(generics.GenericAPIView):
+<<<<<<< HEAD
     """User logout endpoint."""
+=======
+>>>>>>> 34ec2d7 (cleanup)
     permission_classes = [IsAuthenticated]
     
     def post(self, request):
@@ -251,7 +260,10 @@ class SignOutView(generics.GenericAPIView):
 
 
 class CurrentUserView(generics.RetrieveAPIView):
+<<<<<<< HEAD
     """Get current authenticated user details."""
+=======
+>>>>>>> 34ec2d7 (cleanup)
     serializer_class = UserSerializer
     permission_classes = [IsAuthenticated]
     
@@ -260,7 +272,10 @@ class CurrentUserView(generics.RetrieveAPIView):
 
 
 class CompleteProfileView(generics.GenericAPIView):
+<<<<<<< HEAD
     """Profile completion endpoint."""
+=======
+>>>>>>> 34ec2d7 (cleanup)
     permission_classes = [IsAuthenticated]
     
     def post(self, request):
@@ -296,7 +311,10 @@ class CompleteProfileView(generics.GenericAPIView):
 
 
 class UpdateProfileView(generics.GenericAPIView):
+<<<<<<< HEAD
     """Profile update endpoint."""
+=======
+>>>>>>> 34ec2d7 (cleanup)
     permission_classes = [IsAuthenticated]
     
     def put(self, request):

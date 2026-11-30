@@ -1,8 +1,3 @@
-"""
-Session Security Middleware
-Validates sessions on every request to protected endpoints
-"""
-
 import logging
 from django.http import JsonResponse
 from django.contrib.auth import get_user_model
@@ -16,10 +11,6 @@ logger = logging.getLogger(__name__)
 
 
 class SessionSecurityMiddleware:
-    """
-    Middleware to validate active sessions on protected endpoints
-    """
-    
     PROTECTED_PATHS = [
         '/api/dashboard/',
         '/api/challenges/',
@@ -53,9 +44,6 @@ class SessionSecurityMiddleware:
         return response
 
     def process_request(self, request):
-        """
-        Validate session before processing request
-        """
         if any(request.path.startswith(path) for path in self.SKIP_PATHS):
             return None
             
@@ -101,9 +89,6 @@ class SessionSecurityMiddleware:
 
 
 class IPTrackingMiddleware:
-    """
-    Middleware to track IP addresses for security monitoring
-    """
     
     def __init__(self, get_response):
         self.get_response = get_response

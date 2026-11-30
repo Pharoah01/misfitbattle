@@ -66,33 +66,6 @@ def get_user_team(user):
 
 
 class SubmissionViewSet(viewsets.ModelViewSet):
-    """
-    ViewSet for Submission CRUD operations.
-    
-    List: GET /api/submissions/ (user's own submissions)
-    Retrieve: GET /api/submissions/{id}/
-    Create: POST /api/submissions/
-    Delete: DELETE /api/submissions/{id}/ (own submissions or admin)
-    
-    Filtering:
-    - ?challenge=1
-    - ?code_length__gte=100
-    - ?code_length__lte=500
-    - ?submitted_at__gte=2024-01-01
-    
-    Searching:
-    - ?search=button (searches in html_code and css_code)
-    
-    Ordering:
-    - ?ordering=code_length
-    - ?ordering=-submitted_at (newest first)
-    - ?ordering=challenge
-    
-    Admin endpoints:
-    - GET /api/submissions/all/ (all submissions)
-    - GET /api/submissions/challenge/{id}/ (by challenge)
-    - GET /api/submissions/user/{id}/ (by user)
-    """
     serializer_class = SubmissionSerializer
     permission_classes = [IsAuthenticated, IsOwnerOrAdmin]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
@@ -114,6 +87,7 @@ class SubmissionViewSet(viewsets.ModelViewSet):
         return SubmissionSerializer
     
     def create(self, request, *args, **kwargs):
+<<<<<<< HEAD
         """
         Create submission with team-based limit + competition lock.
         
@@ -140,6 +114,8 @@ class SubmissionViewSet(viewsets.ModelViewSet):
                 'code': 'COMPETITION_PAUSED'
             }, status=status.HTTP_403_FORBIDDEN)
         
+=======
+>>>>>>> 34ec2d7 (cleanup)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         
@@ -246,10 +222,6 @@ class SubmissionViewSet(viewsets.ModelViewSet):
         }, status=status.HTTP_201_CREATED)
     
     def _process_submission_sync(self, submission):
-        """
-        Synchronous submission processing for development (when Celery is not available).
-        Only renders the image, skips heatmap comparison.
-        """
         try:
             submission.status = 'processing'
             submission.save(update_fields=['status'])
@@ -275,14 +247,12 @@ class SubmissionViewSet(viewsets.ModelViewSet):
             submission.save(update_fields=['status', 'error_message'])
     
     def perform_destroy(self, instance):
-        """Allow users to delete their own submissions, admins can delete any."""
         if not self.request.user.is_admin and instance.user != self.request.user:
             raise PermissionError("You can only delete your own submissions")
         instance.delete()
     
     @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
     def all(self, request):
-        """Admin-only endpoint to view all submissions"""
         if not request.user.is_admin:
             return Response(
                 {'error': 'Admin privileges required'},
@@ -300,7 +270,6 @@ class SubmissionViewSet(viewsets.ModelViewSet):
     
     @action(detail=False, methods=['get'], url_path='challenge/(?P<challenge_id>[^/.]+)')
     def by_challenge(self, request, challenge_id=None):
-        """Admin-only endpoint to view submissions for a specific challenge"""
         if not request.user.is_admin:
             return Response(
                 {'error': 'Admin privileges required'},
@@ -320,7 +289,6 @@ class SubmissionViewSet(viewsets.ModelViewSet):
     
     @action(detail=False, methods=['get'], url_path='user/(?P<user_id>[^/.]+)')
     def by_user(self, request, user_id=None):
-        """Admin-only endpoint to view submissions for a specific user"""
         if not request.user.is_admin:
             return Response(
                 {'error': 'Admin privileges required'},

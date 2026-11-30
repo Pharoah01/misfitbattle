@@ -1,7 +1,3 @@
-"""
-Security Services for Email Alerts and IP Management
-"""
-
 import logging
 from django.core.mail import send_mail
 from django.conf import settings
@@ -15,10 +11,6 @@ from .whatsapp_service import whatsapp_service
 logger = logging.getLogger(__name__)
 
 class SecurityAlertService:
-    """
-    Service for handling security alerts and notifications
-    """
-    
     def __init__(self):
         self.admin_email = getattr(settings, 'SECURITY_ADMIN_EMAIL', 'admin@example.com')
         self.from_email = getattr(settings, 'SECURITY_FROM_EMAIL', 'security@example.com')
@@ -30,9 +22,6 @@ class SecurityAlertService:
     
     def create_incident(self, ip_address, incident_type, severity, path, method, 
                        user_agent='', details=None):
-        """
-        Create a security incident and handle alerting
-        """
         if details is None:
             details = {}
             
@@ -53,9 +42,6 @@ class SecurityAlertService:
         return incident
     
     def _check_and_send_alert(self, incident):
-        """
-        Check if an alert should be sent for this incident
-        """
         recent_incidents = SecurityIncident.objects.filter(
             ip_address=incident.ip_address,
             timestamp__gte=timezone.now() - timedelta(hours=1)
@@ -76,9 +62,6 @@ class SecurityAlertService:
                 logger.error(f"Failed to send WhatsApp alert: {e}")
     
     def _recent_alert_sent(self, ip_address, hours=1):
-        """
-        Check if an alert was recently sent for this IP
-        """
         recent_alerts = SecurityAlert.objects.filter(
             alert_type='INCIDENT',
             incident__ip_address=ip_address,
@@ -88,9 +71,6 @@ class SecurityAlertService:
         return recent_alerts
     
     def _send_incident_alert(self, incident):
-        """
-        Send email alert for security incident
-        """
         try:
             subject = f"🚨 Security Alert: {incident.get_incident_type_display()} from {incident.ip_address}"
             
@@ -144,9 +124,6 @@ This is an automated security alert from your application.
             logger.error(f"Failed to send security alert: {e}")
     
     def _check_auto_block(self, ip_address):
-        """
-        Check if IP should be auto-blocked based on incident count
-        """
         if BlockedIP.objects.filter(ip_address=ip_address).exists():
             return
         
@@ -166,9 +143,6 @@ This is an automated security alert from your application.
     
     def block_ip(self, ip_address, reason, description='', duration_hours=24, 
                  blocked_by='System', is_permanent=False):
-        """
-        Block an IP address
-        """
         try:
             blocked_until = None
             if not is_permanent and duration_hours:
@@ -205,9 +179,6 @@ This is an automated security alert from your application.
             return None
     
     def _send_block_notification(self, blocked_ip):
-        """
-        Send notification when IP is blocked
-        """
         try:
             subject = f"🔒 IP Blocked: {blocked_ip.ip_address}"
             
@@ -247,9 +218,6 @@ This is an automated notification from your security system.
             logger.error(f"Failed to send block notification: {e}")
     
     def unblock_ip(self, ip_address, unblocked_by='Admin'):
-        """
-        Unblock an IP address
-        """
         try:
             blocked_ip = BlockedIP.objects.get(ip_address=ip_address)
             blocked_ip.delete()
@@ -262,9 +230,6 @@ This is an automated notification from your security system.
             return False
     
     def is_ip_blocked(self, ip_address):
-        """
-        Check if an IP address is currently blocked
-        """
         try:
             blocked_ip = BlockedIP.objects.get(ip_address=ip_address)
             return blocked_ip.is_active()

@@ -1,7 +1,3 @@
-/**
- * Rules Page - Competition Rules and Guidelines
- */
-
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks';

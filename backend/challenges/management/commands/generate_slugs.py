@@ -19,7 +19,6 @@ class Command(BaseCommand):
         )
 
     def slugify_title(self, title):
-        """Convert title to slug format - matches frontend logic"""
         slug = title.lower()
         slug = re.sub(r'[^a-z0-9]+', '-', slug)
         slug = slug.strip('-')
@@ -36,7 +35,6 @@ class Command(BaseCommand):
         self.handle_generate(difficulty)
     
     def handle_revoke(self, revoke_type):
-        """Revoke slugs from challenges"""
         if revoke_type == 'all':
             challenges = Challenge.objects.exclude(slug__isnull=True).exclude(slug='')
         else:

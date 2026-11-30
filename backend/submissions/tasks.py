@@ -1,6 +1,3 @@
-"""
-Celery tasks for submission processing.
-"""
 import asyncio
 import logging
 from pathlib import Path
@@ -15,6 +12,7 @@ logger = logging.getLogger(__name__)
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=5)
 def process_submission_task(self, submission_id: int):
+<<<<<<< HEAD
     """
     Background task to render submission and calculate similarity score.
     
@@ -31,6 +29,8 @@ def process_submission_task(self, submission_id: int):
     """
     BACKOFF = [5, 15, 30]
 
+=======
+>>>>>>> 34ec2d7 (cleanup)
     try:
         submission = Submission.objects.select_related('user', 'challenge').get(id=submission_id)
         

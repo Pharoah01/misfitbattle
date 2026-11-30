@@ -1,8 +1,3 @@
-/**
- * Error State Component
- * Shows friendly error message with retry button
- */
-
 import React from 'react';
 
 interface ErrorStateProps {

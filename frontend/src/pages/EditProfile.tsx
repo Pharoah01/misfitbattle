@@ -1,9 +1,13 @@
+<<<<<<< HEAD
 /**
  * Edit Profile Page
  * All profile data is fetched from HTP — read-only display
  */
 
 import React from 'react';
+=======
+import React, { useState, useEffect } from 'react';
+>>>>>>> 34ec2d7 (cleanup)
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 
