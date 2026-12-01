@@ -1,17 +1,10 @@
-<<<<<<< HEAD
-"""
-Disable CSRF entirely — API uses token auth, admin is behind login + VPN/IP restriction.
-"""
-
 from django.utils.deprecation import MiddlewareMixin
-
+from django.middleware.csrf import CsrfViewMiddleware
+from django.conf import settings
 
 class DisableCSRFMiddleware(MiddlewareMixin):
     def process_request(self, request):
         setattr(request, '_dont_enforce_csrf_checks', True)
-=======
-from django.middleware.csrf import CsrfViewMiddleware
-from django.conf import settings
 
 class DisableCSRFMiddleware(CsrfViewMiddleware):
     def process_view(self, request, callback, callback_args, callback_kwargs):
@@ -22,4 +15,4 @@ class DisableCSRFMiddleware(CsrfViewMiddleware):
             return None
         
         return super().process_view(request, callback, callback_args, callback_kwargs)
->>>>>>> 34ec2d7 (cleanup)
+
