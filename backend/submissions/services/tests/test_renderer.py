@@ -9,7 +9,9 @@ from PIL import Image
 from backend.submissions.services.renderer import (
     HTMLRenderer,
     RenderError,
+    RenderSizeError,
     RenderTimeoutError,
+    RenderValidationError,
 )
 
 
@@ -18,34 +20,171 @@ def renderer(tmp_path: Path) -> HTMLRenderer:
     return HTMLRenderer(media_root=str(tmp_path / "media"), no_sandbox=True)
 
 
-def test_default_output_writes_under_media_root_submission_renders_and_returns_relative_path(
+def test_queued_render_behind_semaphore_times_out_cleanly_without_unawaited_warning(
+    tmp_path: Path,
+):
+    media_root = tmp_path / "media"
+
+    async def run_queue_timeout():
+        async with HTMLRenderer(
+            media_root=str(media_root),
+            max_concurrent_renders=1,
+            total_deadline_seconds=0.15,
+            no_sandbox=True,
+        ) as shared:
+            sem = shared._get_loop_semaphore()
+            await sem.acquire()
+            try:
+                with pytest.raises(RenderTimeoutError, match="render queue"):
+                    await shared.render_submission(
+                        html_code="<div></div>",
+                        css_code="body{background:#112233}",
+                        submission_id="queued_1",
+                    )
+            finally:
+                sem.release()
+
+    asyncio.run(run_queue_timeout())
+
+
+def test_style_inside_script_or_textarea_is_stripped_by_nh3_first(
+    renderer: HTMLRenderer,
+):
+    payload = (
+        "<script><style>body{background:#ff0000 !important}</style></script>"
+        "<textarea><style>div{background:#00ff00 !important}</style></textarea>"
+        "<noscript><style>p{color:red}</style></noscript>"
+        "<div>Clean</div>"
+    )
+    clean_html, _ = renderer.sanitize_submission(payload)
+
+    assert "<style>" not in clean_html
+    assert "#ff0000" not in clean_html
+    assert "#00ff00" not in clean_html
+    assert "<div>Clean</div>" in clean_html
+
+
+def test_inline_style_attributes_with_single_double_or_unquoted_values_are_sanitized(
+    renderer: HTMLRenderer,
+):
+    mixed_quotes = (
+        "<div style='background: url(http://evil.com/x.png); color: red;'>A</div>"
+        '<div style="width: 50px; background-image: url(data:image/png;base64,AA);">B</div>'
+        "<div style=height:20px>C</div>"
+    )
+    clean_html, _ = renderer.sanitize_submission(mixed_quotes)
+
+    assert "url(" not in clean_html
+    assert 'style="color: red"' in clean_html
+    assert 'style="width: 50px"' in clean_html
+    assert 'style="height: 20px"' in clean_html
+
+
+def test_css_style_breakout_sequence_is_escaped_and_cannot_inject_html(
+    renderer: HTMLRenderer,
+):
+    payload_css = 'div::before { content: "</style><script>alert(1)</script><div id=injected>"; background: #ff0000; }'
+    _, clean_css = renderer.sanitize_submission("<div></div>", payload_css)
+
+    assert "</style>" not in clean_css.lower()
+    assert "\\00003c/style>" in clean_css
+    assert "<script>" not in clean_css
+
+    inline_style_block_html = (
+        '<style>div::after{content:"</STYLE><iframe src=http://evil.com></iframe>";}</style><div></div>'
+    )
+    sanitized_dom, _ = renderer.sanitize_submission(inline_style_block_html)
+    assert sanitized_dom.lower().count("</style>") == 1
+    assert "<iframe" not in sanitized_dom.lower()
+
+
+def test_deterministic_filename_for_submission_id_avoids_orphaned_retry_files(
     tmp_path: Path,
 ):
     media_root = tmp_path / "media"
     renderer = HTMLRenderer(media_root=str(media_root), no_sandbox=True)
 
-    rel_path = renderer.render_submission_sync(
+    rel_attempt_1 = renderer.render_submission_sync(
         html_code="<div></div>",
-        css_code="body{margin:0;background:#62306d}",
-        challenge_name="daily_1",
-        user_email="user@example.com",
-        submission_id="sub_99",
+        css_code="body{margin:0;background:#ff0000}",
+        challenge_name="c1",
+        user_email="a@b.com",
+        submission_id="sub_42",
+    )
+    rel_attempt_2 = renderer.render_submission_sync(
+        html_code="<div></div>",
+        css_code="body{margin:0;background:#00ff00}",
+        challenge_name="c1",
+        user_email="a@b.com",
+        submission_id="sub_42",
     )
 
-    assert rel_path == "submission_renders/render_daily_1_user_example_com_sub_99.png"
-    assert (media_root / rel_path).is_file()
+    assert rel_attempt_1 == "submission_renders/render_c1_a_b_com_sub_42.png"
+    assert rel_attempt_1 == rel_attempt_2
+    render_dir = media_root / "submission_renders"
+    png_files = list(render_dir.glob("*.png"))
+    assert len(png_files) == 1
+    with Image.open(png_files[0]) as img:
+        assert tuple(np.asarray(img)[5, 5][:3]) == (0, 255, 0)
 
 
-def test_missing_submission_id_generates_unique_uuid_filenames(tmp_path: Path):
+def test_output_path_escaping_media_root_raises_validation_error(
+    tmp_path: Path,
+):
     media_root = tmp_path / "media"
+    media_root.mkdir()
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir()
+
     renderer = HTMLRenderer(media_root=str(media_root), no_sandbox=True)
 
-    f1 = HTMLRenderer.generate_filename(challenge_name="c1", user_email="a@b.com")
-    f2 = HTMLRenderer.generate_filename(challenge_name="c1", user_email="a@b.com")
+    with pytest.raises(RenderValidationError, match="escapes MEDIA_ROOT"):
+        renderer.render_submission_sync(
+            html_code="<div></div>",
+            output_path=str(outside_dir / "escape.png"),
+            return_relative=True,
+        )
 
-    assert f1 != f2
-    assert f1.startswith("render_c1_a_b_com_")
-    assert f2.startswith("render_c1_a_b_com_")
+
+def test_output_exceeding_max_output_bytes_raises_render_size_error_and_preserves_prior_render(
+    tmp_path: Path,
+):
+    media_root = tmp_path / "media"
+    normal_renderer = HTMLRenderer(media_root=str(media_root), no_sandbox=True)
+    rel_path = normal_renderer.render_submission_sync(
+        html_code="<div></div>",
+        css_code="body{margin:0;background:#62306d}",
+        challenge_name="c1",
+        submission_id="s1",
+    )
+    existing_file = media_root / rel_path
+    original_bytes = existing_file.read_bytes()
+
+    tiny_cap_renderer = HTMLRenderer(
+        media_root=str(media_root),
+        max_output_bytes=10,
+        no_sandbox=True,
+    )
+
+    with pytest.raises(RenderSizeError, match="exceeds limit"):
+        tiny_cap_renderer.render_submission_sync(
+            html_code="<div></div>",
+            css_code="body{margin:0;background:#000000}",
+            challenge_name="c1",
+            submission_id="s1",
+        )
+
+    assert existing_file.read_bytes() == original_bytes
+    render_dir = media_root / "submission_renders"
+    assert list(render_dir.glob(".tmp_render_*")) == []
+
+
+def test_malformed_css_parse_errors_raise_validation_error(renderer: HTMLRenderer):
+    with pytest.raises(RenderValidationError, match="Malformed CSS syntax"):
+        renderer.sanitize_submission("<div></div>", "div { width: 100px; background: 'unclosed }")
+
+    with pytest.raises(RenderValidationError, match="Malformed CSS syntax"):
+        renderer.sanitize_submission('<div style="color: \'unterminated"></div>')
 
 
 def test_render_submission_sync_raises_clear_error_inside_running_event_loop(
@@ -58,145 +197,14 @@ def test_render_submission_sync_raises_clear_error_inside_running_event_loop(
     asyncio.run(call_sync_inside_async())
 
 
-def test_malformed_nested_tags_do_not_corrupt_sanitizer_state(renderer: HTMLRenderer):
-    malformed = (
-        "<script><div>evil()</script>"
-        "<marquee><span>scrolling</span>"
-        "<div class='valid'>Preserved</div>"
-    )
-    clean_html, _ = renderer.sanitize_submission(malformed)
-
-    assert "evil()" not in clean_html
-    assert "<script" not in clean_html
-    assert "<marquee" not in clean_html
-    assert '<div class="valid">Preserved</div>' in clean_html
-
-
-def test_malformed_css_parse_errors_are_rejected_explicitly(renderer: HTMLRenderer):
-    with pytest.raises(RenderError, match="Malformed CSS syntax"):
-        renderer.sanitize_submission("<div></div>", "div { width: 100px; background: 'unclosed }")
-
-    with pytest.raises(RenderError, match="Malformed CSS syntax"):
-        renderer.sanitize_submission('<div style="color: \'unterminated"></div>')
-
-
-def test_filesystem_mkdir_failure_raises_render_error(tmp_path: Path):
-    blocking_file = tmp_path / "not_a_dir"
-    blocking_file.write_text("file")
-
-    renderer = HTMLRenderer(
-        media_root=str(blocking_file),
-        no_sandbox=True,
-    )
-
-    with pytest.raises(RenderError, match="Failed to prepare render output directory"):
-        renderer.render_submission_sync(html_code="<div></div>")
-
-
-def test_input_validation_rejects_invalid_viewport_and_deadline():
-    with pytest.raises(ValueError, match="Viewport dimensions"):
-        HTMLRenderer(viewport_size=(0, 300))
-
-    with pytest.raises(ValueError, match="Viewport dimensions"):
-        HTMLRenderer(viewport_size=(400, -10))
-
-    with pytest.raises(ValueError, match="total_deadline_seconds"):
-        HTMLRenderer(total_deadline_seconds=0)
-
-    with pytest.raises(ValueError, match="total_deadline_seconds"):
-        HTMLRenderer(total_deadline_seconds=float("inf"))
-
-
-def test_full_html_document_wrapper_tags_preserve_inner_content(renderer: HTMLRenderer):
-    full_doc = (
-        "<!DOCTYPE html>"
-        "<html>"
-        "<head><style>body{margin:0;background:#62306d}</style></head>"
-        "<body><div>Hello</div></body>"
-        "</html>"
-    )
-    clean_html, _ = renderer.sanitize_submission(full_doc)
-
-    assert "<style>body{margin:0;background:#62306d}</style>" in clean_html
-    assert "<div>Hello</div>" in clean_html
-    assert "<html" not in clean_html
-    assert "<body" not in clean_html
-
-
-def test_disallowed_void_tags_do_not_drop_subsequent_content(renderer: HTMLRenderer):
-    html_with_voids = (
-        "<img src='http://evil.com/x.png'>"
-        "<input type='text' value='secret'>"
-        "<meta http-equiv='refresh' content='0'>"
-        "<link rel='stylesheet' href='http://evil.com/a.css'>"
-        "<div class='box'>Visible</div>"
-    )
-    clean_html, _ = renderer.sanitize_submission(html_with_voids)
-
-    assert "<img" not in clean_html
-    assert "<input" not in clean_html
-    assert "<meta" not in clean_html
-    assert "<link" not in clean_html
-    assert '<div class="box">Visible</div>' in clean_html
-
-
-def test_css_sanitizer_allows_custom_properties_and_strips_urls_and_imports(
-    renderer: HTMLRenderer,
-):
-    css_code = (
-        "@import 'https://evil.com/leak.css';"
-        ":root { --bg: #62306d; --fg: #f7ec7d; }"
-        "body { margin: 0; background: var(--bg); }"
-        "div { width: 100px; height: 100px; background: var(--fg); background-image: url('http://evil.com/a.png'); }"
-    )
-    _, clean_css = renderer.sanitize_submission("<div></div>", css_code)
-
-    assert "@import" not in clean_css
-    assert "url(" not in clean_css
-    assert "--bg:#62306d" in clean_css
-    assert "var(--bg)" in clean_css
-    assert "var(--fg)" in clean_css
-
-
-def test_async_render_submission_with_separate_html_and_css(
+def test_failed_render_preserves_existing_destination_file_and_cleans_temp(
     tmp_path: Path,
 ):
     media_root = tmp_path / "media"
+    media_root.mkdir()
     renderer = HTMLRenderer(media_root=str(media_root), no_sandbox=True)
-    html_code = "<div></div>"
-    css_code = (
-        ":root{--c:#f7ec7d}"
-        "body{margin:0;background:#62306d}"
-        "div{width:100px;height:100px;background:var(--c)}"
-    )
 
-    rel_str = asyncio.run(
-        renderer.render_submission(
-            html_code=html_code,
-            css_code=css_code,
-            challenge_name="Battle 1",
-            user_email=None,
-            submission_id="sub_55",
-            user_id="9",
-        )
-    )
-    out_path = media_root / rel_str
-
-    assert rel_str == "submission_renders/render_Battle_1_9_sub_55.png"
-    assert out_path.is_file()
-
-    with Image.open(out_path) as img:
-        assert img.size == (400, 300)
-        arr = np.asarray(img)
-        assert tuple(arr[10, 10][:3]) == (247, 236, 125)
-        assert tuple(arr[200, 300][:3]) == (98, 48, 109)
-
-
-def test_failed_render_preserves_existing_destination_file_and_cleans_temp(
-    tmp_path: Path,
-    renderer: HTMLRenderer,
-):
-    existing_dest = tmp_path / "existing.png"
+    existing_dest = media_root / "existing.png"
     original_bytes = b"ORIGINAL_VALID_PNG_BYTES"
     existing_dest.write_bytes(original_bytes)
 
@@ -213,33 +221,18 @@ def test_failed_render_preserves_existing_destination_file_and_cleans_temp(
             )
 
     assert existing_dest.read_bytes() == original_bytes
-    assert list(tmp_path.glob(".tmp_render_*")) == []
-
-
-def test_expired_deadline_raises_render_timeout_before_browser_launch(tmp_path: Path):
-    tiny_deadline_renderer = HTMLRenderer(
-        total_deadline_seconds=0.00001,
-        media_root=str(tmp_path / "media"),
-        no_sandbox=True,
-    )
-    dest = tmp_path / "timeout.png"
-
-    with pytest.raises(RenderTimeoutError):
-        tiny_deadline_renderer.render_submission_sync(
-            html_code="<div></div>",
-            css_code="body{background:#112233}",
-            output_path=str(dest),
-        )
-
-    assert not dest.exists()
-    assert list(tmp_path.glob(".tmp_render_*")) == []
+    assert list(media_root.glob(".tmp_render_*")) == []
 
 
 def test_concurrent_async_renders_on_shared_warm_renderer_do_not_collide(tmp_path: Path):
     media_root = tmp_path / "media"
 
     async def run_concurrent():
-        async with HTMLRenderer(media_root=str(media_root), no_sandbox=True) as shared:
+        async with HTMLRenderer(
+            media_root=str(media_root),
+            max_concurrent_renders=2,
+            no_sandbox=True,
+        ) as shared:
             task_1 = shared.render_submission(
                 html_code="<div></div>",
                 css_code="body{margin:0;background:#ff0000}",

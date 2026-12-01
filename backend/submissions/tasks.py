@@ -1,170 +1,185 @@
 import asyncio
 import logging
 from pathlib import Path
+
 from celery import shared_task
 from django.conf import settings
+
 from .models import Submission
-from .services.renderer import HTMLRenderer, RenderTimeoutError, RenderSizeError, RenderError
-from .services.heatmap_client import HeatmapComparisonClient, HeatmapAPIError, HeatmapTimeoutError
+from .services.heatmap_client import (
+    HeatmapAPIError,
+    HeatmapComparisonClient,
+    HeatmapConfig,
+)
+from .services.renderer import (
+    HTMLRenderer,
+    RenderError,
+    RenderSizeError,
+    RenderTimeoutError,
+    RenderValidationError,
+)
 
 logger = logging.getLogger(__name__)
 
 
-@shared_task(bind=True, max_retries=3, default_retry_delay=5)
+@shared_task(bind=True, max_retries=2, default_retry_delay=5)
 def process_submission_task(self, submission_id: int):
-<<<<<<< HEAD
-    """
-    Background task to render submission and calculate similarity score.
-    
-    Retry policy:
-        - Max 3 attempts with exponential backoff (5s, 15s, 30s)
-        - Only retries on transient errors (rendering, I/O, connection)
-        - Does NOT retry on validation errors (missing data, permissions)
-    
-    Updates submission record with:
-        - rendered_image path
-        - similarity_score
-        - status (queued/rendering/scoring/completed/failed)
-        - error_message (if failed)
-    """
-    BACKOFF = [5, 15, 30]
+    backoff = [5, 15]
+    max_attempts = 3
+    attempt = self.request.retries + 1
 
-=======
->>>>>>> 34ec2d7 (cleanup)
     try:
-        submission = Submission.objects.select_related('user', 'challenge').get(id=submission_id)
-        
-        submission.status = 'rendering'
-        submission.save(update_fields=['status'])
-        
+        submission = Submission.objects.select_related("user", "challenge").get(id=submission_id)
+
+        submission.status = "rendering"
+        submission.save(update_fields=["status"])
+
         logger.info(
             f"Processing submission {submission_id} for user {submission.user.htp_id} "
             f"on challenge {submission.challenge.title}"
         )
-        
-        renderer = HTMLRenderer()
-        
-        try:
-            image_path = asyncio.run(
-                renderer.render_submission(
-                    html_code=submission.html_code,
-                    css_code=submission.css_code,
-                    challenge_name=submission.challenge.title,
-                    user_email=submission.user.email
-                )
+
+        media_root = Path(settings.MEDIA_ROOT)
+        renderer = HTMLRenderer(media_root=str(media_root))
+
+        image_path = asyncio.run(
+            renderer.render_submission(
+                html_code=submission.html_code or "",
+                css_code=submission.css_code or "",
+                challenge_name=submission.challenge.title,
+                user_email=getattr(submission.user, "email", None),
+                submission_id=str(submission.id),
+                user_id=str(submission.user.id) if submission.user_id else None,
+                return_relative=True,
             )
-            
-            submission.rendered_image = image_path
-            submission.save(update_fields=['rendered_image'])
-            
-            logger.info(f"Rendered submission {submission_id} to {image_path}")
-        
-        except RenderTimeoutError as e:
-            raise Exception(f"Rendering timeout: {str(e)}")
-        except RenderSizeError as e:
-            raise Exception(f"Rendered image too large: {str(e)}")
-        except RenderError as e:
-            raise Exception(f"Rendering failed: {str(e)}")
-        
-        # Use ground_truth_image, fallback to preview_image
+        )
+
+        submission.rendered_image = image_path
+        submission.save(update_fields=["rendered_image"])
+
+        logger.info(f"Rendered submission {submission_id} to {image_path}")
+
         ground_truth = submission.challenge.ground_truth_image or submission.challenge.preview_image
-        
+        diff_path = None
+
         if ground_truth:
-            submission.status = 'scoring'
-            submission.save(update_fields=['status'])
-            
-            heatmap_client = HeatmapComparisonClient()
-            
+            submission.status = "scoring"
+            submission.save(update_fields=["status"])
+
+            heatmap_client = HeatmapComparisonClient(
+                config=HeatmapConfig(media_root=media_root)
+            )
+
             try:
-                submission_image_path = str(Path(settings.MEDIA_ROOT) / image_path)
-                ground_truth_path = str(Path(settings.MEDIA_ROOT) / ground_truth.name)
-                
+                submission_image_path = str(media_root / image_path)
+                ground_truth_path = str(media_root / ground_truth.name)
+
                 result = heatmap_client.compare_submission(
                     challenge_name=submission.challenge.title,
-                    user_name=submission.user.name,
+                    user_name=getattr(submission.user, "name", None) or str(submission.user.id),
                     image_path=submission_image_path,
-                    ground_truth_path=ground_truth_path
+                    ground_truth_path=ground_truth_path,
+                    submission_id=str(submission.id),
                 )
-                
-                # Result is (similarity_score, diff_image_path)
+
                 if isinstance(result, tuple):
                     similarity_score, diff_path = result
                 else:
                     similarity_score = result
                     diff_path = None
-                
+
                 submission.similarity_score = similarity_score
-                submission.save(update_fields=['similarity_score'])
-                
-                logger.info(f"Calculated similarity score {similarity_score} for submission {submission_id}")
-            
-            except (HeatmapAPIError, HeatmapTimeoutError) as e:
+                update_fields = ["similarity_score"]
+                if diff_path and hasattr(submission, "diff_image"):
+                    submission.diff_image = diff_path
+                    update_fields.append("diff_image")
+                submission.save(update_fields=update_fields)
+
+                logger.info(
+                    f"Calculated similarity score {similarity_score} for submission {submission_id}"
+                )
+
+            except HeatmapAPIError as exc:
                 logger.warning(
-                    f"Heatmap comparison failed for submission {submission_id}: {str(e)}. "
+                    f"Heatmap comparison failed for submission {submission_id}: {exc}. "
                     f"Submission will be marked complete without similarity score."
                 )
                 submission.similarity_score = None
-                submission.save(update_fields=['similarity_score'])
+                submission.save(update_fields=["similarity_score"])
         else:
-            logger.info(f"No ground truth or preview image for challenge {submission.challenge.id}, skipping comparison")
+            logger.info(
+                f"No ground truth or preview image for challenge {submission.challenge.id}, skipping comparison"
+            )
             submission.similarity_score = None
-            submission.save(update_fields=['similarity_score'])
-        
-        submission.status = 'completed'
+            submission.save(update_fields=["similarity_score"])
+
+        submission.status = "completed"
         submission.error_message = None
-        submission.save(update_fields=['status', 'error_message'])
-        
+        submission.save(update_fields=["status", "error_message"])
+
         logger.info(f"Successfully processed submission {submission_id}")
-        
+
         return {
-            'submission_id': submission_id,
-            'status': 'completed',
-            'similarity_score': float(submission.similarity_score) if submission.similarity_score else None,
-            'rendered_image': submission.rendered_image.url if submission.rendered_image else None
+            "submission_id": submission_id,
+            "status": "completed",
+            "similarity_score": float(submission.similarity_score)
+            if submission.similarity_score is not None
+            else None,
+            "rendered_image": submission.rendered_image.url if submission.rendered_image else None,
+            "diff_image": f"{settings.MEDIA_URL.rstrip('/')}/{diff_path}" if diff_path else None,
         }
-    
+
     except Submission.DoesNotExist:
         logger.error(f"Submission {submission_id} not found")
-        # Don't retry — permanent error
         raise
-    
-    except Exception as e:
-        attempt = self.request.retries + 1
-        logger.error(f"Error processing submission {submission_id} (attempt {attempt}/3): {str(e)}")
-        
-        # Determine if this is a retryable error
-        non_retryable = ['not found', 'DoesNotExist', 'permission', 'Competition ended', 'COMPETITION']
-        is_permanent = any(keyword.lower() in str(e).lower() for keyword in non_retryable)
-        
+
+    except (RenderSizeError, RenderValidationError) as exc:
+        logger.error(f"Permanent render validation error for submission {submission_id}: {exc}")
         try:
             submission = Submission.objects.get(id=submission_id)
-            
-            if is_permanent or attempt >= 3:
-                submission.status = 'failed'
-                submission.error_message = f"[Attempt {attempt}/3] {str(e)}"
-                submission.save(update_fields=['status', 'error_message'])
-                logger.error(f"Submission {submission_id} permanently failed after {attempt} attempt(s)")
-            else:
-                # Mark as retrying
-                submission.status = 'queued'
-                submission.error_message = f"Retrying (attempt {attempt + 1}/3): {str(e)}"
-                submission.save(update_fields=['status', 'error_message'])
+            submission.status = "failed"
+            submission.error_message = str(exc)
+            submission.save(update_fields=["status", "error_message"])
         except Submission.DoesNotExist:
             pass
-        
-        if is_permanent:
-            return  # Don't retry permanent errors
-        
-        # Retry with exponential backoff
-        try:
-            delay = BACKOFF[min(self.request.retries, len(BACKOFF) - 1)]
-            raise self.retry(exc=e, countdown=delay)
-        except self.MaxRetriesExceededError:
-            logger.error(f"Max retries exceeded for submission {submission_id}")
+        return None
+
+    except (RenderTimeoutError, RenderError, Exception) as exc:
+        logger.error(
+            f"Error processing submission {submission_id} (attempt {attempt}/{max_attempts}): {exc}"
+        )
+
+        non_retryable = (
+            "not found",
+            "DoesNotExist",
+            "permission",
+            "Competition ended",
+            "COMPETITION",
+        )
+        is_permanent = any(keyword.lower() in str(exc).lower() for keyword in non_retryable)
+
+        if is_permanent or attempt >= max_attempts:
             try:
-                sub = Submission.objects.get(id=submission_id)
-                sub.status = 'failed'
-                sub.error_message = f"Failed after 3 attempts: {str(e)}"
-                sub.save(update_fields=['status', 'error_message'])
+                submission = Submission.objects.get(id=submission_id)
+                submission.status = "failed"
+                submission.error_message = f"[Attempt {attempt}/{max_attempts}] {exc}"
+                submission.save(update_fields=["status", "error_message"])
+                logger.error(
+                    f"Submission {submission_id} permanently failed after {attempt} attempt(s)"
+                )
             except Submission.DoesNotExist:
                 pass
+            return None
+
+        try:
+            submission = Submission.objects.get(id=submission_id)
+            submission.status = "queued"
+            submission.error_message = (
+                f"Retrying (attempt {attempt + 1}/{max_attempts}): {exc}"
+            )
+            submission.save(update_fields=["status", "error_message"])
+        except Submission.DoesNotExist:
+            pass
+
+        delay = backoff[min(self.request.retries, len(backoff) - 1)]
+        raise self.retry(exc=exc, countdown=delay)

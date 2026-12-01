@@ -1,6 +1,8 @@
 import asyncio
+import html
 import math
 import os
+import re
 import tempfile
 import time
 import uuid
@@ -8,6 +10,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+import nh3
 import tinycss2
 from playwright.async_api import Browser, Error as PlaywrightError
 from playwright.async_api import Playwright, Route, async_playwright
@@ -17,12 +20,106 @@ class RenderError(Exception):
     pass
 
 
+class RenderValidationError(RenderError):
+    pass
+
+
 class RenderTimeoutError(RenderError):
     pass
 
 
-class _AllowlistHTMLSanitizer(HTMLParser):
-    ALLOWED_TAGS = frozenset(
+class RenderSizeError(RenderValidationError):
+    pass
+
+
+class _PostCleanStyleSanitizer(HTMLParser):
+    VOID_TAGS = frozenset({"br", "hr"})
+
+    def __init__(self, css_sanitizer_fn) -> None:
+        super().__init__(convert_charrefs=False)
+        self._css_sanitizer_fn = css_sanitizer_fn
+        self._chunks: List[str] = []
+        self._in_style = False
+        self._style_buffer: List[str] = []
+
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
+        tag_lower = tag.lower()
+        if tag_lower == "style":
+            self._in_style = True
+            self._style_buffer.clear()
+            self._chunks.append("<style>")
+            return
+
+        rendered_attrs: List[str] = []
+        for attr_name, attr_val in attrs:
+            attr_lower = attr_name.lower()
+            if attr_val is None:
+                rendered_attrs.append(attr_lower)
+                continue
+            if attr_lower == "style":
+                decoded_style = html.unescape(attr_val)
+                cleaned_decl = self._css_sanitizer_fn(decoded_style, is_inline=True)
+                if cleaned_decl:
+                    escaped = html.escape(cleaned_decl, quote=True)
+                    rendered_attrs.append(f'style="{escaped}"')
+            else:
+                escaped_val = html.escape(html.unescape(attr_val), quote=True)
+                rendered_attrs.append(f'{attr_lower}="{escaped_val}"')
+
+        attr_str = (" " + " ".join(rendered_attrs)) if rendered_attrs else ""
+        self._chunks.append(f"<{tag_lower}{attr_str}>")
+
+    def handle_endtag(self, tag: str) -> None:
+        tag_lower = tag.lower()
+        if tag_lower == "style" and self._in_style:
+            raw_css = html.unescape("".join(self._style_buffer))
+            cleaned_css = self._css_sanitizer_fn(raw_css, is_inline=False)
+            self._chunks.append(cleaned_css)
+            self._chunks.append("</style>")
+            self._in_style = False
+            self._style_buffer.clear()
+            return
+
+        if tag_lower not in self.VOID_TAGS:
+            self._chunks.append(f"</{tag_lower}>")
+
+    def handle_data(self, data: str) -> None:
+        if self._in_style:
+            self._style_buffer.append(data)
+        else:
+            self._chunks.append(data)
+
+    def handle_entityref(self, name: str) -> None:
+        if self._in_style:
+            self._style_buffer.append(f"&{name};")
+        else:
+            self._chunks.append(f"&{name};")
+
+    def handle_charref(self, name: str) -> None:
+        if self._in_style:
+            self._style_buffer.append(f"&#{name};")
+        else:
+            self._chunks.append(f"&#{name};")
+
+    def get_html(self) -> str:
+        if self._in_style:
+            raw_css = html.unescape("".join(self._style_buffer))
+            cleaned_css = self._css_sanitizer_fn(raw_css, is_inline=False)
+            self._chunks.append(cleaned_css)
+            self._chunks.append("</style>")
+            self._in_style = False
+        return "".join(self._chunks)
+
+
+class HTMLRenderer:
+    VIEWPORT_CONTRACT: Tuple[int, int] = (400, 300)
+    MAX_CODE_BYTES = 65_536
+    MAX_OUTPUT_BYTES = 2_097_152
+    TOTAL_DEADLINE_SECONDS = 10.0
+    DEFAULT_MAX_CONCURRENCY = 4
+    RENDER_SUBDIR = "submission_renders"
+
+    _ALLOWED_HTML_TAGS = frozenset(
         {
             "div",
             "span",
@@ -67,152 +164,30 @@ class _AllowlistHTMLSanitizer(HTMLParser):
         }
     )
 
-    PASSTHROUGH_DOCUMENT_TAGS = frozenset({"html", "head", "body"})
-
-    HTML_VOID_TAGS = frozenset(
+    _BLOCKED_CONTENT_TAGS = frozenset(
         {
-            "area",
-            "base",
-            "br",
-            "col",
+            "script",
+            "iframe",
+            "frame",
+            "frameset",
+            "object",
             "embed",
-            "hr",
-            "img",
-            "input",
-            "link",
-            "meta",
-            "param",
-            "source",
-            "track",
-            "wbr",
+            "applet",
+            "noscript",
+            "template",
+            "svg",
+            "math",
+            "canvas",
+            "video",
+            "audio",
+            "textarea",
+            "title",
         }
     )
 
-    ALLOWED_ATTRS = frozenset({"id", "class", "style"})
-
-    def __init__(self, css_sanitizer_fn) -> None:
-        super().__init__(convert_charrefs=False)
-        self._css_sanitizer_fn = css_sanitizer_fn
-        self._chunks: List[str] = []
-        self._in_style = False
-        self._style_buffer: List[str] = []
-        self._blocked_tag_stack: List[str] = []
-        self._open_tag_stack: List[str] = []
-
-    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
-        tag_lower = tag.lower()
-        is_void = tag_lower in self.HTML_VOID_TAGS
-
-        if self._blocked_tag_stack:
-            if not is_void and tag_lower not in self.ALLOWED_TAGS and tag_lower not in self.PASSTHROUGH_DOCUMENT_TAGS:
-                self._blocked_tag_stack.append(tag_lower)
-            return
-
-        if tag_lower in self.PASSTHROUGH_DOCUMENT_TAGS:
-            return
-
-        if tag_lower not in self.ALLOWED_TAGS:
-            if not is_void:
-                self._blocked_tag_stack.append(tag_lower)
-            return
-
-        if tag_lower == "style":
-            self._in_style = True
-            self._style_buffer.clear()
-            self._chunks.append("<style>")
-            return
-
-        safe_attrs: List[str] = []
-        for attr_name, attr_val in attrs:
-            attr_lower = attr_name.lower()
-            if attr_lower not in self.ALLOWED_ATTRS or attr_val is None:
-                continue
-            if attr_lower == "style":
-                cleaned_inline = self._css_sanitizer_fn(attr_val, is_inline=True)
-                if cleaned_inline:
-                    escaped = cleaned_inline.replace('"', "&quot;")
-                    safe_attrs.append(f'style="{escaped}"')
-            else:
-                cleaned_token = "".join(
-                    ch for ch in attr_val if ch.isalnum() or ch in ("-", "_", " ")
-                ).strip()
-                if cleaned_token:
-                    safe_attrs.append(f'{attr_lower}="{cleaned_token}"')
-
-        attr_str = (" " + " ".join(safe_attrs)) if safe_attrs else ""
-        self._chunks.append(f"<{tag_lower}{attr_str}>")
-        if not is_void:
-            self._open_tag_stack.append(tag_lower)
-
-    def handle_endtag(self, tag: str) -> None:
-        tag_lower = tag.lower()
-        is_void = tag_lower in self.HTML_VOID_TAGS
-
-        if self._blocked_tag_stack:
-            if tag_lower in self._blocked_tag_stack:
-                while self._blocked_tag_stack:
-                    popped = self._blocked_tag_stack.pop()
-                    if popped == tag_lower:
-                        break
-            return
-
-        if tag_lower in self.PASSTHROUGH_DOCUMENT_TAGS:
-            return
-
-        if tag_lower == "style" and self._in_style:
-            raw_css = "".join(self._style_buffer)
-            cleaned_css = self._css_sanitizer_fn(raw_css, is_inline=False)
-            self._chunks.append(cleaned_css)
-            self._chunks.append("</style>")
-            self._in_style = False
-            self._style_buffer.clear()
-            return
-
-        if tag_lower in self.ALLOWED_TAGS and not is_void and tag_lower in self._open_tag_stack:
-            while self._open_tag_stack:
-                popped = self._open_tag_stack.pop()
-                self._chunks.append(f"</{popped}>")
-                if popped == tag_lower:
-                    break
-
-    def handle_data(self, data: str) -> None:
-        if self._blocked_tag_stack:
-            return
-        if self._in_style:
-            self._style_buffer.append(data)
-        else:
-            escaped = (
-                data.replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-            )
-            self._chunks.append(escaped)
-
-    def handle_entityref(self, name: str) -> None:
-        if not self._blocked_tag_stack and not self._in_style:
-            self._chunks.append(f"&{name};")
-
-    def handle_charref(self, name: str) -> None:
-        if not self._blocked_tag_stack and not self._in_style:
-            self._chunks.append(f"&#{name};")
-
-    def get_sanitized_html(self) -> str:
-        if self._in_style:
-            cleaned_css = self._css_sanitizer_fn("".join(self._style_buffer), is_inline=False)
-            self._chunks.append(cleaned_css)
-            self._chunks.append("</style>")
-            self._in_style = False
-        while self._open_tag_stack:
-            popped = self._open_tag_stack.pop()
-            self._chunks.append(f"</{popped}>")
-        return "".join(self._chunks)
-
-
-class HTMLRenderer:
-    VIEWPORT_CONTRACT: Tuple[int, int] = (400, 300)
-    MAX_CODE_BYTES = 65_536
-    TOTAL_DEADLINE_SECONDS = 10.0
-    RENDER_SUBDIR = "submission_renders"
+    _ALLOWED_HTML_ATTRS: Dict[str, set] = {
+        "*": {"id", "class", "style"},
+    }
 
     _FORBIDDEN_CSS_FUNCTIONS = frozenset(
         {
@@ -227,6 +202,8 @@ class HTMLRenderer:
     )
 
     _ALLOWED_AT_RULES = frozenset({"media", "supports", "keyframes"})
+
+    _HTML_CLOSE_TAG_IN_CSS_RE = re.compile(r"</", re.IGNORECASE)
 
     _BASE_BROWSER_ARGS = [
         "--disable-dev-shm-usage",
@@ -246,6 +223,8 @@ class HTMLRenderer:
         self,
         viewport_size: Tuple[int, int] = VIEWPORT_CONTRACT,
         total_deadline_seconds: float = TOTAL_DEADLINE_SECONDS,
+        max_output_bytes: int = MAX_OUTPUT_BYTES,
+        max_concurrent_renders: int = DEFAULT_MAX_CONCURRENCY,
         executable_path: Optional[str] = None,
         media_root: Optional[str] = None,
         output_dir: Optional[str] = None,
@@ -262,9 +241,17 @@ class HTMLRenderer:
             raise ValueError(
                 f"total_deadline_seconds must be positive and finite, got {total_deadline_seconds}"
             )
+        if not isinstance(max_output_bytes, int) or max_output_bytes <= 0:
+            raise ValueError(f"max_output_bytes must be a positive integer, got {max_output_bytes}")
+        if not isinstance(max_concurrent_renders, int) or max_concurrent_renders <= 0:
+            raise ValueError(
+                f"max_concurrent_renders must be a positive integer, got {max_concurrent_renders}"
+            )
 
         self.viewport_size = (width, height)
         self.total_deadline_seconds = float(total_deadline_seconds)
+        self.max_output_bytes = max_output_bytes
+        self.max_concurrent_renders = max_concurrent_renders
         self.executable_path = executable_path or os.environ.get("CHROMIUM_EXECUTABLE_PATH")
         self.media_root = self._resolve_media_root(media_root)
         self.default_output_dir = (
@@ -275,8 +262,8 @@ class HTMLRenderer:
         self.no_sandbox = no_sandbox or (os.environ.get("CHROMIUM_NO_SANDBOX") == "1")
         self._playwright: Optional[Playwright] = None
         self._browser: Optional[Browser] = None
-        self._lock: Optional[asyncio.Lock] = None
-        self._lock_loop: Optional[asyncio.AbstractEventLoop] = None
+        self._semaphore: Optional[asyncio.Semaphore] = None
+        self._semaphore_loop: Optional[asyncio.AbstractEventLoop] = None
 
     @staticmethod
     def _resolve_media_root(explicit_media_root: Optional[str]) -> Path:
@@ -294,16 +281,16 @@ class HTMLRenderer:
             return Path(env_media)
         return Path.cwd() / "media"
 
-    def _get_loop_lock(self) -> asyncio.Lock:
+    def _get_loop_semaphore(self) -> asyncio.Semaphore:
         current_loop = asyncio.get_running_loop()
-        if self._lock is None or self._lock_loop is None:
-            self._lock = asyncio.Lock()
-            self._lock_loop = current_loop
-        elif self._lock_loop is not current_loop:
+        if self._semaphore is None or self._semaphore_loop is None:
+            self._semaphore = asyncio.Semaphore(self.max_concurrent_renders)
+            self._semaphore_loop = current_loop
+        elif self._semaphore_loop is not current_loop:
             raise RenderError(
                 "HTMLRenderer instance cannot be shared across different asyncio event loops"
             )
-        return self._lock
+        return self._semaphore
 
     def _build_browser_args(self) -> List[str]:
         args = list(self._BASE_BROWSER_ARGS)
@@ -373,10 +360,8 @@ class HTMLRenderer:
 
         if submission_id is not None and str(submission_id).strip():
             safe_sub = cls._sanitize_slug(str(submission_id), fallback="sub")
-        else:
-            safe_sub = uuid.uuid4().hex[:12]
-
-        return f"render_{safe_challenge}_{safe_user}_{safe_sub}.png"
+            return f"render_{safe_challenge}_{safe_user}_{safe_sub}.png"
+        return f"render_{safe_challenge}_{safe_user}_{uuid.uuid4().hex[:12]}.png"
 
     async def render_submission(
         self,
@@ -390,7 +375,6 @@ class HTMLRenderer:
         return_relative: bool = True,
     ) -> str:
         deadline = time.monotonic() + self.total_deadline_seconds
-        sanitized_html, sanitized_css = self.sanitize_submission(html_code, css_code)
 
         dest_path = self._resolve_destination_path(
             output_path=output_path,
@@ -400,56 +384,108 @@ class HTMLRenderer:
             user_id=user_id,
         )
 
+        if return_relative:
+            self._assert_within_media_root(dest_path)
+
         try:
             dest_path.parent.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             raise RenderError(f"Failed to prepare render output directory: {exc}") from exc
 
-        async with self._get_loop_lock():
+        semaphore = self._get_loop_semaphore()
+        try:
+            await asyncio.wait_for(
+                semaphore.acquire(),
+                timeout=self._remaining_seconds(deadline),
+            )
+        except asyncio.TimeoutError as exc:
+            raise RenderTimeoutError(
+                f"Timed out waiting in render queue ({self.total_deadline_seconds}s deadline)"
+            ) from exc
+
+        try:
             if self._browser is not None and self._browser.is_connected():
-                saved_path = await self._run_with_hard_deadline(
-                    self._render_with_browser(
-                        browser=self._browser,
-                        sanitized_html=sanitized_html,
-                        sanitized_css=sanitized_css,
-                        dest_path=dest_path,
-                        deadline=deadline,
-                    ),
-                    deadline=deadline,
-                )
+                remaining = self._remaining_seconds(deadline)
+                try:
+                    saved_path = await asyncio.wait_for(
+                        self._sanitize_and_render_with_browser(
+                            browser=self._browser,
+                            html_code=html_code,
+                            css_code=css_code,
+                            dest_path=dest_path,
+                            deadline=deadline,
+                        ),
+                        timeout=remaining,
+                    )
+                except asyncio.TimeoutError as exc:
+                    raise RenderTimeoutError(
+                        f"Render exceeded hard deadline of {self.total_deadline_seconds}s"
+                    ) from exc
                 return self._format_return_path(Path(saved_path), return_relative=return_relative)
 
             transient = HTMLRenderer(
                 viewport_size=self.viewport_size,
                 total_deadline_seconds=self._remaining_seconds(deadline),
+                max_output_bytes=self.max_output_bytes,
+                max_concurrent_renders=1,
                 executable_path=self.executable_path,
                 media_root=str(self.media_root),
                 output_dir=str(dest_path.parent),
                 no_sandbox=self.no_sandbox,
             )
             try:
-                saved_path = await self._run_with_hard_deadline(
-                    self._transient_render(
-                        transient=transient,
-                        sanitized_html=sanitized_html,
-                        sanitized_css=sanitized_css,
-                        dest_path=dest_path,
-                        deadline=deadline,
-                    ),
-                    deadline=deadline,
-                )
+                remaining = self._remaining_seconds(deadline)
+                try:
+                    saved_path = await asyncio.wait_for(
+                        self._transient_render(
+                            transient=transient,
+                            html_code=html_code,
+                            css_code=css_code,
+                            dest_path=dest_path,
+                            deadline=deadline,
+                        ),
+                        timeout=remaining,
+                    )
+                except asyncio.TimeoutError as exc:
+                    raise RenderTimeoutError(
+                        f"Render exceeded hard deadline of {self.total_deadline_seconds}s"
+                    ) from exc
                 return self._format_return_path(Path(saved_path), return_relative=return_relative)
             finally:
                 await transient.close()
+        finally:
+            semaphore.release()
+
+    async def _sanitize_and_render_with_browser(
+        self,
+        browser: Optional[Browser],
+        html_code: str,
+        css_code: str,
+        dest_path: Path,
+        deadline: float,
+    ) -> str:
+        sanitized_html, sanitized_css = await asyncio.to_thread(
+            self.sanitize_submission, html_code, css_code
+        )
+        return await self._render_with_browser(
+            browser=browser,
+            sanitized_html=sanitized_html,
+            sanitized_css=sanitized_css,
+            dest_path=dest_path,
+            deadline=deadline,
+        )
 
     async def _transient_render(
         self,
         transient: "HTMLRenderer",
-        sanitized_html: str,
-        sanitized_css: str,
+        html_code: str,
+        css_code: str,
         dest_path: Path,
         deadline: float,
     ) -> str:
+        sanitized_html, sanitized_css = await asyncio.to_thread(
+            self.sanitize_submission, html_code, css_code
+        )
         await transient.start(timeout_ms=self._remaining_ms(deadline))
         return await transient._render_with_browser(
             browser=transient._browser,
@@ -458,15 +494,6 @@ class HTMLRenderer:
             dest_path=dest_path,
             deadline=deadline,
         )
-
-    async def _run_with_hard_deadline(self, coro, deadline: float) -> str:
-        remaining = self._remaining_seconds(deadline)
-        try:
-            return await asyncio.wait_for(coro, timeout=remaining)
-        except asyncio.TimeoutError as exc:
-            raise RenderTimeoutError(
-                f"Render exceeded hard deadline of {self.total_deadline_seconds}s"
-            ) from exc
 
     def render_submission_sync(
         self,
@@ -479,11 +506,25 @@ class HTMLRenderer:
         output_path: Optional[str] = None,
         return_relative: bool = True,
     ) -> str:
+        if self._browser is not None or self._semaphore is not None:
+            raise RenderError(
+                "render_submission_sync() cannot be called on a renderer bound to an async lifecycle"
+            )
         try:
             asyncio.get_running_loop()
         except RuntimeError:
+            ephemeral = HTMLRenderer(
+                viewport_size=self.viewport_size,
+                total_deadline_seconds=self.total_deadline_seconds,
+                max_output_bytes=self.max_output_bytes,
+                max_concurrent_renders=1,
+                executable_path=self.executable_path,
+                media_root=str(self.media_root),
+                output_dir=str(self.default_output_dir),
+                no_sandbox=self.no_sandbox,
+            )
             return asyncio.run(
-                self.render_submission(
+                ephemeral.render_submission(
                     html_code=html_code,
                     css_code=css_code,
                     challenge_name=challenge_name,
@@ -520,16 +561,20 @@ class HTMLRenderer:
             return target / filename
         return target.with_suffix(".png")
 
+    def _assert_within_media_root(self, candidate_path: Path) -> Path:
+        resolved_root = self.media_root.resolve()
+        resolved_candidate = candidate_path.resolve()
+        try:
+            return resolved_candidate.relative_to(resolved_root)
+        except ValueError as exc:
+            raise RenderValidationError(
+                f"Output path {resolved_candidate} escapes MEDIA_ROOT {resolved_root}"
+            ) from exc
+
     def _format_return_path(self, saved_path: Path, return_relative: bool) -> str:
         if not return_relative:
             return str(saved_path)
-
-        resolved_root = self.media_root.resolve()
-        resolved_saved = saved_path.resolve()
-        try:
-            return resolved_saved.relative_to(resolved_root).as_posix()
-        except ValueError:
-            return str(saved_path)
+        return self._assert_within_media_root(saved_path).as_posix()
 
     async def _render_with_browser(
         self,
@@ -587,11 +632,17 @@ class HTMLRenderer:
                 timeout=self._remaining_ms(deadline),
             )
 
+            output_bytes = os.path.getsize(tmp_name)
+            if output_bytes > self.max_output_bytes:
+                raise RenderSizeError(
+                    f"Rendered PNG ({output_bytes} bytes) exceeds limit ({self.max_output_bytes} bytes)"
+                )
+
             os.replace(tmp_name, dest_path)
             replaced = True
             return str(dest_path)
 
-        except RenderTimeoutError:
+        except (RenderTimeoutError, RenderSizeError, RenderValidationError, RenderError):
             raise
         except (PlaywrightError, OSError) as exc:
             if "Timeout" in type(exc).__name__ or "Timeout" in str(exc):
@@ -610,20 +661,31 @@ class HTMLRenderer:
 
     def sanitize_submission(self, html_code: str, css_code: str = "") -> Tuple[str, str]:
         if not isinstance(html_code, str) or not isinstance(css_code, str):
-            raise RenderError("Submission HTML and CSS must be strings")
+            raise RenderValidationError("Submission HTML and CSS must be strings")
         if not html_code.strip() and not css_code.strip():
-            raise RenderError("Submission code cannot be empty")
+            raise RenderValidationError("Submission code cannot be empty")
 
         total_bytes = len(html_code.encode("utf-8")) + len(css_code.encode("utf-8"))
         if total_bytes > self.MAX_CODE_BYTES:
-            raise RenderError(f"Submission exceeds {self.MAX_CODE_BYTES} byte limit")
+            raise RenderValidationError(f"Submission exceeds {self.MAX_CODE_BYTES} byte limit")
 
-        parser = _AllowlistHTMLSanitizer(self._sanitize_css)
-        parser.feed(html_code)
-        parser.close()
-        clean_html = parser.get_sanitized_html()
+        clean_html = self._sanitize_html_tree(html_code)
         clean_css = self._sanitize_css(css_code, is_inline=False) if css_code.strip() else ""
         return clean_html, clean_css
+
+    def _sanitize_html_tree(self, raw_html: str) -> str:
+        sanitized_dom = nh3.clean(
+            raw_html,
+            tags=self._ALLOWED_HTML_TAGS,
+            clean_content_tags=self._BLOCKED_CONTENT_TAGS,
+            attributes=self._ALLOWED_HTML_ATTRS,
+            strip_comments=True,
+        )
+
+        style_sanitizer = _PostCleanStyleSanitizer(self._sanitize_css)
+        style_sanitizer.feed(sanitized_dom)
+        style_sanitizer.close()
+        return style_sanitizer.get_html()
 
     def _sanitize_css(self, css_text: str, is_inline: bool) -> str:
         if is_inline:
@@ -632,19 +694,24 @@ class HTMLRenderer:
             )
             self._reject_css_parse_errors(declarations)
             safe_decls = self._filter_declarations(declarations)
-            return tinycss2.serialize(safe_decls)
+            serialized = tinycss2.serialize(safe_decls)
+            return self._escape_html_breakout_in_css(serialized)
 
         rules = tinycss2.parse_stylesheet(
             css_text, skip_comments=True, skip_whitespace=True
         )
         self._reject_css_parse_errors(rules)
         safe_rules = self._filter_rules(rules)
-        return tinycss2.serialize(safe_rules)
+        serialized = tinycss2.serialize(safe_rules)
+        return self._escape_html_breakout_in_css(serialized)
+
+    def _escape_html_breakout_in_css(self, serialized_css: str) -> str:
+        return self._HTML_CLOSE_TAG_IN_CSS_RE.sub(r"\\00003c/", serialized_css)
 
     def _reject_css_parse_errors(self, nodes) -> None:
         for node in nodes:
             if node.type == "error":
-                raise RenderError(f"Malformed CSS syntax: {node.message}")
+                raise RenderValidationError(f"Malformed CSS syntax: {node.message}")
             if node.type == "qualified-rule":
                 self._reject_css_parse_errors(node.prelude)
                 self._reject_css_parse_errors(node.content)
