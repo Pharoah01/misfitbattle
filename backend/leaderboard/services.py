@@ -1,28 +1,9 @@
-"""
-Team-based leaderboard with similarity-based scoring.
-
-Scoring:
-  score_per_challenge = similarity_score × challenge_points
-  team_total = sum of scores across all submitted challenges
-
-Only completed submissions with a valid similarity_score count.
-Tiebreaker: team with earliest last submission wins.
-"""
-
 from submissions.models import Submission
 from teams.models import Team
 from decimal import Decimal
 
 
 def calculate_leaderboard():
-<<<<<<< HEAD
-    """
-    Calculate team-based leaderboard with pixel-match scoring.
-    
-    Returns:
-        list of dicts: rank, team_name, members, total_score,
-        challenges_solved, last_submission_time
-    """
     teams = Team.objects.select_related('leader', 'member').all()
     
     leaderboard = []
@@ -94,14 +75,14 @@ def calculate_leaderboard():
             x['last_submission_time'],
             x['total_code_length'],
             x['team_name'].lower(),
-=======
+
     user_challenge_points = (
         Submission.objects
         .values('user_id', 'challenge_id')
         .annotate(
             max_points=Max('challenge__points'),
             earliest_submission=Min('submitted_at')
->>>>>>> 34ec2d7 (cleanup)
+
         )
     )
     
