@@ -29,7 +29,7 @@ class HeatmapConfig:
     ssim_weight: float = 0.15
     coarse_weight: float = 0.10
     edge_weight: float = 0.10
-    max_image_pixels: int = 16_000_000
+    max_image_pixels: int = 4_000_000
     coarse_divisor: int = 8
     aa_tolerance: float = 3.0
     allow_integer_scale: bool = True
@@ -199,6 +199,8 @@ class HeatmapComparisonClient:
         exact_match_ratio = float(np.mean(max_channel_diff <= self.config.aa_tolerance))
         match_ratio_error = 1.0 - exact_match_ratio
 
+        del sub_u8, ref_u8, abs_diff_u8, max_channel_diff
+
         ssim_score = self._compute_ssim(submission, reference)
         ssim_error = max(0.0, min(1.0, 1.0 - ssim_score))
 
@@ -210,10 +212,12 @@ class HeatmapComparisonClient:
         sub_coarse = submission.resize(coarse_size, Image.Resampling.LANCZOS)
         ref_coarse = reference.resize(coarse_size, Image.Resampling.LANCZOS)
         coarse_error = self._mean_normalized_error(sub_coarse, ref_coarse)
+        del sub_coarse, ref_coarse
 
         sub_edges = submission.convert("L").filter(ImageFilter.FIND_EDGES)
         ref_edges = reference.convert("L").filter(ImageFilter.FIND_EDGES)
         edge_error = self._mean_normalized_error(sub_edges, ref_edges)
+        del sub_edges, ref_edges
 
         total_error = (
             self.config.pixel_weight * pixel_error
@@ -232,11 +236,11 @@ class HeatmapComparisonClient:
         img1 = first.convert("L")
         img2 = second.convert("L")
 
-        arr1 = np.asarray(img1, dtype=np.float64)
-        arr2 = np.asarray(img2, dtype=np.float64)
+        arr1 = np.asarray(img1, dtype=np.float32)
+        arr2 = np.asarray(img2, dtype=np.float32)
 
-        mu1 = np.asarray(img1.filter(ImageFilter.GaussianBlur(radius=1.5)), dtype=np.float64)
-        mu2 = np.asarray(img2.filter(ImageFilter.GaussianBlur(radius=1.5)), dtype=np.float64)
+        mu1 = np.asarray(img1.filter(ImageFilter.GaussianBlur(radius=1.5)), dtype=np.float32)
+        mu2 = np.asarray(img2.filter(ImageFilter.GaussianBlur(radius=1.5)), dtype=np.float32)
 
         mu1_sq = mu1 * mu1
         mu2_sq = mu2 * mu2
@@ -247,7 +251,7 @@ class HeatmapComparisonClient:
                 Image.fromarray(np.clip(arr1 * arr1 / 255.0, 0, 255).astype(np.uint8)).filter(
                     ImageFilter.GaussianBlur(radius=1.5)
                 ),
-                dtype=np.float64,
+                dtype=np.float32,
             )
             * 255.0
             - mu1_sq
@@ -257,7 +261,7 @@ class HeatmapComparisonClient:
                 Image.fromarray(np.clip(arr2 * arr2 / 255.0, 0, 255).astype(np.uint8)).filter(
                     ImageFilter.GaussianBlur(radius=1.5)
                 ),
-                dtype=np.float64,
+                dtype=np.float32,
             )
             * 255.0
             - mu2_sq
@@ -267,7 +271,7 @@ class HeatmapComparisonClient:
                 Image.fromarray(np.clip(arr1 * arr2 / 255.0, 0, 255).astype(np.uint8)).filter(
                     ImageFilter.GaussianBlur(radius=1.5)
                 ),
-                dtype=np.float64,
+                dtype=np.float32,
             )
             * 255.0
             - mu1_mu2
@@ -310,11 +314,10 @@ class HeatmapComparisonClient:
         diff_image = Image.fromarray(np.clip(blended, 0, 255).astype(np.uint8), mode="RGB")
 
         safe_id = self._sanitize_token(submission_id) if submission_id else None
-        diff_filename = (
-            f"diff_{safe_id}_{submission_path.stem}.png"
-            if safe_id
-            else f"diff_{submission_path.stem}.png"
-        )
+        if safe_id and safe_id not in submission_path.stem:
+            diff_filename = f"diff_{safe_id}_{submission_path.stem}.png"
+        else:
+            diff_filename = f"diff_{submission_path.stem}.png"
         diff_path = submission_path.with_name(diff_filename)
 
         tmp_fd, tmp_name = tempfile.mkstemp(
