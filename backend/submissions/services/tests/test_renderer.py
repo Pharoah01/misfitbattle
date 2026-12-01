@@ -20,7 +20,55 @@ def renderer(tmp_path: Path) -> HTMLRenderer:
     return HTMLRenderer(media_root=str(tmp_path / "media"), no_sandbox=True)
 
 
-def test_queued_render_behind_semaphore_times_out_cleanly_without_unawaited_warning(
+def test_sanitizer_preserves_html_entities_and_quoted_attributes_without_reintroducing_tags(
+    renderer: HTMLRenderer,
+):
+    tricky = (
+        '<div id="box" class="a b" title="</div><script>evil()</script>">'
+        "&lt;img src=x onerror=alert(1)&gt;"
+        "&#60;iframe src=http://evil.com&#62;"
+        "</div>"
+    )
+    clean_html, _ = renderer.sanitize_submission(tricky)
+
+    assert "title=" not in clean_html
+    assert "<script>" not in clean_html
+    assert "<img" not in clean_html
+    assert "<iframe" not in clean_html
+    assert "&lt;img src=x onerror=alert(1)&gt;" in clean_html
+    assert 'id="box"' in clean_html
+    assert 'class="a b"' in clean_html
+
+
+def test_process_wide_semaphore_caps_concurrent_renders_and_times_out_cleanly(
+    tmp_path: Path,
+):
+    media_root = tmp_path / "media"
+
+    async def run_process_cap():
+        acquired = 0
+        while HTMLRenderer._PROCESS_SEMAPHORE.acquire(blocking=False):
+            acquired += 1
+        try:
+            r = HTMLRenderer(
+                media_root=str(media_root),
+                total_deadline_seconds=0.15,
+                no_sandbox=True,
+            )
+            with pytest.raises(RenderTimeoutError, match="process render slot"):
+                await r.render_submission(
+                    html_code="<div></div>",
+                    css_code="body{background:#112233}",
+                    submission_id="proc_cap_1",
+                )
+        finally:
+            for _ in range(acquired):
+                HTMLRenderer._PROCESS_SEMAPHORE.release()
+
+    asyncio.run(run_process_cap())
+
+
+def test_queued_render_behind_loop_semaphore_times_out_cleanly_without_unawaited_warning(
     tmp_path: Path,
 ):
     media_root = tmp_path / "media"

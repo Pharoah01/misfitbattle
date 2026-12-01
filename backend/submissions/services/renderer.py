@@ -4,6 +4,7 @@ import math
 import os
 import re
 import tempfile
+import threading
 import time
 import uuid
 from html.parser import HTMLParser
@@ -117,7 +118,12 @@ class HTMLRenderer:
     MAX_OUTPUT_BYTES = 2_097_152
     TOTAL_DEADLINE_SECONDS = 10.0
     DEFAULT_MAX_CONCURRENCY = 4
+    MAX_PROCESS_CONCURRENCY = max(
+        1, int(os.environ.get("RENDERER_MAX_PROCESS_CONCURRENCY", "4"))
+    )
     RENDER_SUBDIR = "submission_renders"
+
+    _PROCESS_SEMAPHORE = threading.BoundedSemaphore(MAX_PROCESS_CONCURRENCY)
 
     _ALLOWED_HTML_TAGS = frozenset(
         {
@@ -292,6 +298,26 @@ class HTMLRenderer:
             )
         return self._semaphore
 
+    @classmethod
+    async def _acquire_process_slot(cls, deadline: float, total_seconds: float) -> None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RenderTimeoutError(
+                f"Timed out waiting for process render slot ({total_seconds}s deadline)"
+            )
+        acquired = await asyncio.to_thread(cls._PROCESS_SEMAPHORE.acquire, True, remaining)
+        if not acquired:
+            raise RenderTimeoutError(
+                f"Timed out waiting for process render slot ({total_seconds}s deadline)"
+            )
+
+    @classmethod
+    def _release_process_slot(cls) -> None:
+        try:
+            cls._PROCESS_SEMAPHORE.release()
+        except ValueError:
+            pass
+
     def _build_browser_args(self) -> List[str]:
         args = list(self._BASE_BROWSER_ARGS)
         if self.no_sandbox:
@@ -392,69 +418,77 @@ class HTMLRenderer:
         except OSError as exc:
             raise RenderError(f"Failed to prepare render output directory: {exc}") from exc
 
-        semaphore = self._get_loop_semaphore()
+        await self._acquire_process_slot(deadline, self.total_deadline_seconds)
         try:
-            await asyncio.wait_for(
-                semaphore.acquire(),
-                timeout=self._remaining_seconds(deadline),
-            )
-        except asyncio.TimeoutError as exc:
-            raise RenderTimeoutError(
-                f"Timed out waiting in render queue ({self.total_deadline_seconds}s deadline)"
-            ) from exc
-
-        try:
-            if self._browser is not None and self._browser.is_connected():
-                remaining = self._remaining_seconds(deadline)
-                try:
-                    saved_path = await asyncio.wait_for(
-                        self._sanitize_and_render_with_browser(
-                            browser=self._browser,
-                            html_code=html_code,
-                            css_code=css_code,
-                            dest_path=dest_path,
-                            deadline=deadline,
-                        ),
-                        timeout=remaining,
-                    )
-                except asyncio.TimeoutError as exc:
-                    raise RenderTimeoutError(
-                        f"Render exceeded hard deadline of {self.total_deadline_seconds}s"
-                    ) from exc
-                return self._format_return_path(Path(saved_path), return_relative=return_relative)
-
-            transient = HTMLRenderer(
-                viewport_size=self.viewport_size,
-                total_deadline_seconds=self._remaining_seconds(deadline),
-                max_output_bytes=self.max_output_bytes,
-                max_concurrent_renders=1,
-                executable_path=self.executable_path,
-                media_root=str(self.media_root),
-                output_dir=str(dest_path.parent),
-                no_sandbox=self.no_sandbox,
-            )
+            semaphore = self._get_loop_semaphore()
             try:
-                remaining = self._remaining_seconds(deadline)
-                try:
-                    saved_path = await asyncio.wait_for(
-                        self._transient_render(
-                            transient=transient,
-                            html_code=html_code,
-                            css_code=css_code,
-                            dest_path=dest_path,
-                            deadline=deadline,
-                        ),
-                        timeout=remaining,
+                await asyncio.wait_for(
+                    semaphore.acquire(),
+                    timeout=self._remaining_seconds(deadline),
+                )
+            except asyncio.TimeoutError as exc:
+                raise RenderTimeoutError(
+                    f"Timed out waiting in render queue ({self.total_deadline_seconds}s deadline)"
+                ) from exc
+
+            try:
+                if self._browser is not None and self._browser.is_connected():
+                    remaining = self._remaining_seconds(deadline)
+                    try:
+                        saved_path = await asyncio.wait_for(
+                            self._sanitize_and_render_with_browser(
+                                browser=self._browser,
+                                html_code=html_code,
+                                css_code=css_code,
+                                dest_path=dest_path,
+                                deadline=deadline,
+                            ),
+                            timeout=remaining,
+                        )
+                    except asyncio.TimeoutError as exc:
+                        raise RenderTimeoutError(
+                            f"Render exceeded hard deadline of {self.total_deadline_seconds}s"
+                        ) from exc
+                    return self._format_return_path(
+                        Path(saved_path), return_relative=return_relative
                     )
-                except asyncio.TimeoutError as exc:
-                    raise RenderTimeoutError(
-                        f"Render exceeded hard deadline of {self.total_deadline_seconds}s"
-                    ) from exc
-                return self._format_return_path(Path(saved_path), return_relative=return_relative)
+
+                transient = HTMLRenderer(
+                    viewport_size=self.viewport_size,
+                    total_deadline_seconds=self._remaining_seconds(deadline),
+                    max_output_bytes=self.max_output_bytes,
+                    max_concurrent_renders=1,
+                    executable_path=self.executable_path,
+                    media_root=str(self.media_root),
+                    output_dir=str(dest_path.parent),
+                    no_sandbox=self.no_sandbox,
+                )
+                try:
+                    remaining = self._remaining_seconds(deadline)
+                    try:
+                        saved_path = await asyncio.wait_for(
+                            self._transient_render(
+                                transient=transient,
+                                html_code=html_code,
+                                css_code=css_code,
+                                dest_path=dest_path,
+                                deadline=deadline,
+                            ),
+                            timeout=remaining,
+                        )
+                    except asyncio.TimeoutError as exc:
+                        raise RenderTimeoutError(
+                            f"Render exceeded hard deadline of {self.total_deadline_seconds}s"
+                        ) from exc
+                    return self._format_return_path(
+                        Path(saved_path), return_relative=return_relative
+                    )
+                finally:
+                    await transient.close()
             finally:
-                await transient.close()
+                semaphore.release()
         finally:
-            semaphore.release()
+            self._release_process_slot()
 
     async def _sanitize_and_render_with_browser(
         self,

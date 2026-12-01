@@ -4,6 +4,7 @@ from pathlib import Path
 
 from celery import shared_task
 from django.conf import settings
+from django.db import DatabaseError
 
 from .models import Submission
 from .services.heatmap_client import (
@@ -74,7 +75,7 @@ def process_submission_task(self, submission_id: int):
                 submission_image_path = str(media_root / image_path)
                 ground_truth_path = str(media_root / ground_truth.name)
 
-                result = heatmap_client.compare_submission(
+                similarity_score, diff_path = heatmap_client.compare_submission(
                     challenge_name=submission.challenge.title,
                     user_name=getattr(submission.user, "name", None) or str(submission.user.id),
                     image_path=submission_image_path,
@@ -82,18 +83,9 @@ def process_submission_task(self, submission_id: int):
                     submission_id=str(submission.id),
                 )
 
-                if isinstance(result, tuple):
-                    similarity_score, diff_path = result
-                else:
-                    similarity_score = result
-                    diff_path = None
-
                 submission.similarity_score = similarity_score
-                update_fields = ["similarity_score"]
-                if diff_path and hasattr(submission, "diff_image"):
-                    submission.diff_image = diff_path
-                    update_fields.append("diff_image")
-                submission.save(update_fields=update_fields)
+                submission.diff_image = diff_path
+                submission.save(update_fields=["similarity_score", "diff_image"])
 
                 logger.info(
                     f"Calculated similarity score {similarity_score} for submission {submission_id}"
@@ -105,13 +97,15 @@ def process_submission_task(self, submission_id: int):
                     f"Submission will be marked complete without similarity score."
                 )
                 submission.similarity_score = None
-                submission.save(update_fields=["similarity_score"])
+                submission.diff_image = None
+                submission.save(update_fields=["similarity_score", "diff_image"])
         else:
             logger.info(
                 f"No ground truth or preview image for challenge {submission.challenge.id}, skipping comparison"
             )
             submission.similarity_score = None
-            submission.save(update_fields=["similarity_score"])
+            submission.diff_image = None
+            submission.save(update_fields=["similarity_score", "diff_image"])
 
         submission.status = "completed"
         submission.error_message = None
@@ -126,7 +120,7 @@ def process_submission_task(self, submission_id: int):
             if submission.similarity_score is not None
             else None,
             "rendered_image": submission.rendered_image.url if submission.rendered_image else None,
-            "diff_image": f"{settings.MEDIA_URL.rstrip('/')}/{diff_path}" if diff_path else None,
+            "diff_image": submission.diff_image.url if submission.diff_image else None,
         }
 
     except Submission.DoesNotExist:
@@ -135,40 +129,23 @@ def process_submission_task(self, submission_id: int):
 
     except (RenderSizeError, RenderValidationError) as exc:
         logger.error(f"Permanent render validation error for submission {submission_id}: {exc}")
-        try:
-            submission = Submission.objects.get(id=submission_id)
-            submission.status = "failed"
-            submission.error_message = str(exc)
-            submission.save(update_fields=["status", "error_message"])
-        except Submission.DoesNotExist:
-            pass
+        _mark_submission_failed(submission_id, str(exc))
         return None
 
-    except (RenderTimeoutError, RenderError, Exception) as exc:
+    except (RenderTimeoutError, RenderError, OSError, DatabaseError) as exc:
         logger.error(
-            f"Error processing submission {submission_id} (attempt {attempt}/{max_attempts}): {exc}"
+            f"Transient error processing submission {submission_id} "
+            f"(attempt {attempt}/{max_attempts}): {exc}"
         )
 
-        non_retryable = (
-            "not found",
-            "DoesNotExist",
-            "permission",
-            "Competition ended",
-            "COMPETITION",
-        )
-        is_permanent = any(keyword.lower() in str(exc).lower() for keyword in non_retryable)
-
-        if is_permanent or attempt >= max_attempts:
-            try:
-                submission = Submission.objects.get(id=submission_id)
-                submission.status = "failed"
-                submission.error_message = f"[Attempt {attempt}/{max_attempts}] {exc}"
-                submission.save(update_fields=["status", "error_message"])
-                logger.error(
-                    f"Submission {submission_id} permanently failed after {attempt} attempt(s)"
-                )
-            except Submission.DoesNotExist:
-                pass
+        if attempt >= max_attempts:
+            _mark_submission_failed(
+                submission_id,
+                f"[Attempt {attempt}/{max_attempts}] {exc}",
+            )
+            logger.error(
+                f"Submission {submission_id} permanently failed after {attempt} attempt(s)"
+            )
             return None
 
         try:
@@ -183,3 +160,20 @@ def process_submission_task(self, submission_id: int):
 
         delay = backoff[min(self.request.retries, len(backoff) - 1)]
         raise self.retry(exc=exc, countdown=delay)
+
+    except Exception as exc:
+        logger.exception(
+            f"Unexpected internal error processing submission {submission_id}: {exc}"
+        )
+        _mark_submission_failed(submission_id, f"Internal processing error: {exc}")
+        return None
+
+
+def _mark_submission_failed(submission_id: int, message: str) -> None:
+    try:
+        submission = Submission.objects.get(id=submission_id)
+        submission.status = "failed"
+        submission.error_message = message
+        submission.save(update_fields=["status", "error_message"])
+    except Submission.DoesNotExist:
+        pass
