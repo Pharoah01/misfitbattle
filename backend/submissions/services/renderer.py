@@ -1,159 +1,209 @@
 import os
 import re
-import asyncio
+import tempfile
 from pathlib import Path
-from django.conf import settings
-from playwright.async_api import async_playwright
-import bleach
+from typing import Optional, Tuple
 
-
-class RenderTimeoutError(Exception):
-    pass
-
-
-class RenderSizeError(Exception):
-    pass
+from playwright.sync_api import Browser, Error as PlaywrightError
+from playwright.sync_api import Playwright, Route, sync_playwright
 
 
 class RenderError(Exception):
     pass
 
 
-class HTMLRenderer:
-    def __init__(self):
-        self.timeout_ms = 10000  # 10 seconds
-        self.max_image_size_bytes = 5 * 1024 * 1024  # 5MB
-        self.viewport_width = 400
-        self.viewport_height = 300
-    
-    async def render_submission(
+class CSSBattleRenderer:
+    DEFAULT_SIZE: Tuple[int, int] = (400, 300)
+    MAX_CODE_BYTES = 65_536
+    RENDER_TIMEOUT_MS = 5_000
+
+    _FORBIDDEN_TAG_RE = re.compile(
+        r"<\s*(script|iframe|frame|object|embed|applet|meta|link|base|img|svg|canvas|video|audio|source|picture)\b",
+        re.IGNORECASE,
+    )
+
+    _FORBIDDEN_URI_RE = re.compile(
+        r"(url\s*\(|@import|expression\s*\(|javascript:|data:)",
+        re.IGNORECASE,
+    )
+
+    _BROWSER_ARGS = [
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+        "--disable-extensions",
+        "--disable-background-networking",
+        "--disable-sync",
+        "--disable-translate",
+        "--metrics-recording-only",
+        "--no-first-run",
+        "--safebrowsing-disable-auto-update",
+        "--font-render-hinting=none",
+        "--force-color-profile=srgb",
+    ]
+
+    def __init__(
         self,
-        html_code: str,
-        css_code: str,
-        challenge_name: str,
-        user_email: str
-    ) -> str:
+        viewport_size: Tuple[int, int] = DEFAULT_SIZE,
+        timeout_ms: int = RENDER_TIMEOUT_MS,
+    ):
+        self.viewport_size = viewport_size
+        self.timeout_ms = timeout_ms
+        self._playwright: Optional[Playwright] = None
+        self._browser: Optional[Browser] = None
+
+    def __enter__(self) -> "CSSBattleRenderer":
+        self.start()
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()
+
+    def start(self) -> None:
+        if self._browser is not None and self._browser.is_connected():
+            return
+        self.close()
         try:
-            filename = self._generate_filename(challenge_name, user_email)
-            
-            output_dir = Path(settings.MEDIA_ROOT) / 'submission_renders'
-            output_dir.mkdir(parents=True, exist_ok=True)
-            
-            output_path = output_dir / filename
-            
-            html_document = self._sanitize_html(html_code, css_code)
-            
-            async with async_playwright() as p:
-                browser = await p.chromium.launch(
-                    executable_path='/opt/misfitbattle/playwright-browsers/chromium-1223/chrome-linux64/chrome'
-                )
-                
-                try:
-                    context = await browser.new_context(
-                        viewport={'width': self.viewport_width, 'height': self.viewport_height},
-                        java_script_enabled=False,  # Disable JavaScript for security
-                    )
-                    
-                    page = await context.new_page()
-                    
-                    await asyncio.wait_for(
-                        page.set_content(html_document),
-                        timeout=self.timeout_ms / 1000
-                    )
-                    
-                    await asyncio.wait_for(
-                        page.screenshot(path=str(output_path), full_page=False),
-                        timeout=self.timeout_ms / 1000
-                    )
-                    
-                    await context.close()
-                
-                finally:
-                    await browser.close()
-            
-            image_size = output_path.stat().st_size
-            if image_size > self.max_image_size_bytes:
-                output_path.unlink()  # Delete oversized image
-                raise RenderSizeError(
-                    f"Rendered image exceeds size limit ({image_size} > {self.max_image_size_bytes} bytes)"
-                )
-            
-            return f'submission_renders/{filename}'
-        
-        except asyncio.TimeoutError:
-            raise RenderTimeoutError("Rendering timeout exceeded")
-        except (RenderTimeoutError, RenderSizeError):
-            raise
-        except Exception as e:
-            raise RenderError(f"Rendering failed: {str(e)}")
-    
-    def _sanitize_html(self, html: str, css: str) -> str:
-        
-        allowed_tags = [
-            'div', 'span', 'p', 'a', 'img', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-            'ul', 'ol', 'li', 'table', 'tr', 'td', 'th', 'thead', 'tbody',
-            'section', 'article', 'header', 'footer', 'nav', 'aside',
-            'strong', 'em', 'b', 'i', 'u', 'br', 'hr'
-        ]
-        
-        allowed_attributes = {
-            '*': ['class', 'id', 'style'],
-            'a': ['href', 'title'],
-            'img': ['src', 'alt', 'width', 'height'],
-        }
-        
-        sanitized_html = bleach.clean(
-            html,
-            tags=allowed_tags,
-            attributes=allowed_attributes,
-            strip=True
+            self._playwright = sync_playwright().start()
+            self._browser = self._playwright.chromium.launch(
+                headless=True,
+                args=self._BROWSER_ARGS,
+            )
+        except PlaywrightError as exc:
+            self.close()
+            raise RenderError(f"Failed to launch Chromium browser: {exc}") from exc
+
+    def close(self) -> None:
+        if self._browser is not None:
+            try:
+                self._browser.close()
+            except PlaywrightError:
+                pass
+            finally:
+                self._browser = None
+        if self._playwright is not None:
+            try:
+                self._playwright.stop()
+            except PlaywrightError:
+                pass
+            finally:
+                self._playwright = None
+
+    def render_submission(self, html_code: str, output_path: str) -> str:
+        self._validate_code(html_code)
+
+        if self._browser is not None and self._browser.is_connected():
+            return self._render_with_browser(self._browser, html_code, output_path)
+
+        with CSSBattleRenderer(
+            viewport_size=self.viewport_size,
+            timeout_ms=self.timeout_ms,
+        ) as transient:
+            return transient._render_with_browser(transient._browser, html_code, output_path)
+
+    def _render_with_browser(
+        self,
+        browser: Optional[Browser],
+        html_code: str,
+        output_path: str,
+    ) -> str:
+        if browser is None:
+            raise RenderError("Browser instance is not initialized")
+
+        dest_path = Path(output_path).with_suffix(".png")
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+
+        width, height = self.viewport_size
+        wrapped_html = self._build_document(html_code, width, height)
+        hardening_css = self._build_hardening_css(width, height)
+
+        tmp_fd, tmp_name = tempfile.mkstemp(
+            dir=dest_path.parent,
+            prefix=".tmp_render_",
+            suffix=".png",
         )
-        
-        sanitized_css = re.sub(r'@import\s+', '', css)
-        sanitized_css = re.sub(r'url\s*\(\s*["\']?javascript:', 'url(', sanitized_css)
-        
-        html_document = f"""
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <style>
-        * {{
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }}
-        body {{
-            width: {self.viewport_width}px;
-            height: {self.viewport_height}px;
-            overflow: hidden;
-        }}
-        {sanitized_css}
-    </style>
-</head>
-<body>
-    {sanitized_html}
-</body>
-</html>
-"""
-        return html_document
-    
-    def _generate_filename(self, challenge_name: str, user_email: str) -> str:
-        challenge_slug = challenge_name.lower()
-        email_slug = user_email.lower()
-        
-        challenge_slug = challenge_slug.replace(' ', '-')
-        
-        challenge_slug = re.sub(r'[^a-z0-9-]', '', challenge_slug)
-        
-        email_slug = email_slug.replace('@', '-at-').replace('.', '-')
-        email_slug = re.sub(r'[^a-z0-9-]', '', email_slug)
-        
-        challenge_slug = re.sub(r'-+', '-', challenge_slug)
-        email_slug = re.sub(r'-+', '-', email_slug)
-        
-        challenge_slug = challenge_slug.strip('-')
-        email_slug = email_slug.strip('-')
-        
-        return f"{challenge_slug}-{email_slug}.png"
+        os.close(tmp_fd)
+
+        context = None
+        try:
+            context = browser.new_context(
+                viewport={"width": width, "height": height},
+                device_scale_factor=1,
+                java_script_enabled=False,
+                offline=True,
+                bypass_csp=False,
+            )
+            page = context.new_page()
+            page.set_default_timeout(self.timeout_ms)
+            page.route("**/*", self._block_all_requests)
+
+            page.set_content(wrapped_html, wait_until="load")
+            page.add_style_tag(content=hardening_css)
+            page.screenshot(
+                path=tmp_name,
+                type="png",
+                clip={"x": 0, "y": 0, "width": width, "height": height},
+                omit_background=False,
+                animations="disabled",
+            )
+
+            os.replace(tmp_name, dest_path)
+            return str(dest_path)
+
+        except (PlaywrightError, OSError) as exc:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+            raise RenderError(f"Failed to render submission: {exc}") from exc
+        finally:
+            if context is not None:
+                try:
+                    context.close()
+                except PlaywrightError:
+                    pass
+
+    def _validate_code(self, html_code: str) -> None:
+        if not isinstance(html_code, str) or not html_code.strip():
+            raise RenderError("Submission code cannot be empty")
+        if len(html_code.encode("utf-8")) > self.MAX_CODE_BYTES:
+            raise RenderError(f"Submission exceeds {self.MAX_CODE_BYTES} byte limit")
+        if self._FORBIDDEN_TAG_RE.search(html_code):
+            raise RenderError("Submission contains forbidden HTML tags")
+        if self._FORBIDDEN_URI_RE.search(html_code):
+            raise RenderError("Submission contains forbidden URI or CSS function")
+
+    @staticmethod
+    def _block_all_requests(route: Route) -> None:
+        route.abort("blockedbyclient")
+
+    @staticmethod
+    def _build_hardening_css(width: int, height: int) -> str:
+        return (
+            "*, *::before, *::after {"
+            "animation: none !important;"
+            "transition: none !important;"
+            "caret-color: transparent !important;"
+            "}"
+            f"html, body {{"
+            f"width: {width}px !important;"
+            f"height: {height}px !important;"
+            "overflow: hidden !important;"
+            "}"
+            "html {"
+            "background: #ffffff !important;"
+            "}"
+        )
+
+    @staticmethod
+    def _build_document(user_code: str, width: int, height: int) -> str:
+        csp = "default-src 'none'; style-src 'unsafe-inline';"
+        return (
+            "<!DOCTYPE html>"
+            "<html>"
+            "<head>"
+            '<meta charset="utf-8">'
+            f'<meta http-equiv="Content-Security-Policy" content="{csp}">'
+            f"<style>html,body{{width:{width}px;height:{height}px;overflow:hidden;}}</style>"
+            "</head>"
+            f"<body>{user_code}</body>"
+            "</html>"
+        )

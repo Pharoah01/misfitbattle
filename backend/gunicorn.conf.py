@@ -34,10 +34,7 @@ def on_reload(server):
     print("Reloading Gunicorn server...")
 
 def when_ready(server):
-<<<<<<< HEAD
-    """Called just after the server is started. Run recovery."""
-=======
->>>>>>> 34ec2d7 (cleanup)
+	
     print(f"Gunicorn server is ready. Listening on {bind}")
     # Run recovery on startup
     import subprocess

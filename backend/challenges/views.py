@@ -23,7 +23,7 @@ class ChallengeViewSet(viewsets.ModelViewSet):
     lookup_field = 'slug'
     
     def get_queryset(self):
-<<<<<<< HEAD
+
         """
         All users (including admins) only see released challenges on the API.
         Admin panel (/jaswanth) has its own endpoint for full visibility.
@@ -31,11 +31,10 @@ class ChallengeViewSet(viewsets.ModelViewSet):
         return Challenge.objects.filter(
             is_released=True
         ).exclude(slug__isnull=True).exclude(slug='')
-=======
+
         return Challenge.objects.exclude(slug__isnull=True).exclude(slug='')
->>>>>>> 34ec2d7 (cleanup)
-    
-    def get_object(self):
+
+def get_object(self):
         lookup_url_kwarg = self.lookup_url_kwarg or self.lookup_field
         filter_kwargs = {}
         
